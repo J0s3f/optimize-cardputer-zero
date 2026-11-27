@@ -8,7 +8,7 @@
 #
 # Every change is recorded under /var/lib/cardputer-optimize and can be undone.
 # Translations live in lang/<code>.sh; English is built in below.
-VERSION="1.1.0"
+VERSION="1.1.1"
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -26,7 +26,8 @@ USB_LAN_VENDOR=0fe6
 USB_LAN_PRODUCT=9900
 
 TWEAKS="gpu swap wifi services usb audio desktop"
-RECOMMENDED="gpu swap wifi services usb audio"
+# wifi saves no memory or CPU and costs battery, so it stays opt-in
+RECOMMENDED="gpu swap services usb audio"
 LANGS="en vi zh ko ja"
 
 UI_LANG=en
@@ -42,7 +43,7 @@ EN[menu.language]='Language'
 
 EN[title.gpu]='Give unused graphics memory back (+94 MB RAM)'
 EN[title.swap]='Bigger compressed swap, with overflow to the SD card'
-EN[title.wifi]='Turn off Wi-Fi power saving (smoother SSH typing)'
+EN[title.wifi]='Turn off Wi-Fi power saving (optional, costs battery)'
 EN[title.services]='Stop background services nobody uses'
 EN[title.usb]='Let the idle USB network adapter sleep'
 EN[title.audio]='Larger audio buffer (less background CPU)'
@@ -50,7 +51,7 @@ EN[title.desktop]='Turn off the Raspberry Pi desktop (+150 MB RAM)'
 
 EN[desc.gpu]='The system reserves 128 MB of the 512 MB for the graphics chip, but the screen driver on this device barely uses it. This lowers it to 32 MB so programs get the rest.\n\nTrade-off: none seen. Screen, launcher and camera kept working.\nNeeds a reboot.'
 EN[desc.swap]='When memory runs out the system squeezes idle data into compressed memory (zram). This doubles that space and lets it spill onto the SD card sooner, so big programs slow down instead of crashing.\n\nTrade-off: a little more wear on the SD card.\nNeeds a reboot.'
-EN[desc.wifi]='Wi-Fi naps between packets to save battery, which makes typing over SSH feel jerky. This keeps Wi-Fi awake.\n\nTrade-off: slightly more battery use.\nWorks immediately.'
+EN[desc.wifi]='Wi-Fi naps between packets to save battery. Over SSH this now and then delays a key press by about 100 ms. This keeps Wi-Fi awake.\n\nIt saves no memory or CPU. Measured on one device: the usual delay stayed about 10 ms, the worst delay went from 120 ms to 31 ms.\n\nTrade-off: more battery use. Not part of Quick optimize.\nWorks immediately.'
 EN[desc.services]='Stops the network file sharing helpers (rpcbind, nfs-blkmap) and the graphical software updater (packagekit, about 40 MB at boot).\n\nTrade-off: NFS shares and the desktop software store stop working. apt still works.\nWorks immediately.'
 EN[desc.usb]='The USB network adapter stays awake even with no cable, which interrupts the processor about 8000 times a second. This lets it sleep while idle.\n\nTrade-off: other USB devices are not affected. If a network cable is not detected after plugging it in, undo this.\nWorks immediately.'
 EN[desc.audio]='The launcher keeps a sound channel open all the time, waking the sound system 200 times a second. A larger buffer cuts that background work to about a quarter.\n\nTrade-off: sounds play about 40 ms later (key clicks, games).\nNeeds a reboot.'
@@ -131,7 +132,7 @@ EN[main.6]='Undo all optimizations'
 EN[main.7]='Back up current settings'
 EN[main.8]='Restart the device'
 
-EN[quick.confirm]='Quick optimize turns on the recommended settings:\n\n - give unused graphics memory back\n - bigger compressed swap\n - Wi-Fi power saving off\n - stop unused background services\n - let the idle USB network adapter sleep\n - larger audio buffer\n\nEverything can be undone later from this menu.\n\nContinue?'
+EN[quick.confirm]='Quick optimize turns on the recommended settings:\n\n - give unused graphics memory back\n - bigger compressed swap\n - stop unused background services\n - let the idle USB network adapter sleep\n - larger audio buffer\n\nEverything can be undone later from this menu.\n\nContinue?'
 EN[quick.optional]='One more, optional:'
 EN[quick.desktop_q]='Turn the desktop off too?'
 EN[choose.help]='Space = tick or untick, Enter = confirm.\nTicked items are turned on, unticked items are undone.'
@@ -924,8 +925,8 @@ cardputer-optimize $VERSION
   sudo $0                       interactive menu
   sudo $0 status                show memory, Claude Code and what is on
   sudo $0 list                  list the optimizations and their ids
-  sudo $0 apply recommended     turn on the recommended set
-  sudo $0 apply all             recommended set plus 'desktop'
+  sudo $0 apply recommended     turn on the recommended set ($RECOMMENDED)
+  sudo $0 apply all             everything, including 'wifi' and 'desktop'
   sudo $0 apply ID [ID...]      turn on specific ones
   sudo $0 undo all              put the original settings back
   sudo $0 undo ID [ID...]       undo specific ones

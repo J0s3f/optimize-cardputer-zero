@@ -61,13 +61,15 @@ Driver màn hình của máy gần như không dùng phần giữ cho đồ ho�
 |---|---|---|---|---|
 | `gpu` | Hạ phần giữ cho đồ hoạ từ 128 MB xuống 32 MB | +94 MB RAM | Chưa thấy; màn hình, launcher, camera vẫn chạy | có |
 | `swap` | Tăng gấp đôi swap nén (zram) và cho tràn ra thẻ SD sớm hơn | Chương trình lớn chạy chậm đi chứ không bị tắt | Thẻ SD mòn nhanh hơn một chút | có |
-| `wifi` | Tắt tiết kiệm điện Wi-Fi | Gõ phím qua SSH mượt | Hao pin hơn một chút | không |
+| `wifi` (tuỳ chọn) | Tắt tiết kiệm điện Wi-Fi | Không tiết kiệm RAM hay CPU. Khi dùng SSH, bỏ được những lần phím bấm thỉnh thoảng trễ khoảng 100 ms | Tốn pin hơn | không |
 | `services` | Tắt `rpcbind`, `nfs-blkmap`, `packagekit` | Khoảng 40 MB lúc khởi động | Không dùng được NFS và cửa hàng phần mềm trên desktop (`apt` vẫn dùng được) | không |
 | `usb` | Cho card mạng USB ngủ khi rảnh | Ngắt USB từ khoảng 8000 lần/giây về 0 | Nếu cắm dây mạng mà không nhận thì hoàn tác mục này | không |
 | `audio` | Buffer âm thanh lớn hơn (5 ms → 43 ms) | CPU của launcher + âm thanh từ khoảng 14% xuống 4% một nhân | Âm thanh phát trễ thêm khoảng 40 ms | có |
 | `desktop` | Tắt desktop Raspberry Pi | +150 MB RAM | Không còn desktop trên HDMI; launcher, SSH, terminal vẫn chạy | không |
 
-**Tối ưu nhanh** bật tất cả trừ `desktop`, và hỏi riêng về `desktop`.
+**Tối ưu nhanh** bật tất cả trừ `wifi` và `desktop`. Nó hỏi riêng về `desktop`; còn `wifi` chỉ bật được trong **Chọn từng tối ưu**.
+
+Vì sao `wifi` là tuỳ chọn: đo trên một máy, tiết kiệm điện Wi-Fi không làm tăng độ trễ SSH thường ngày (vẫn khoảng 10 ms), chỉ thỉnh thoảng gây một lần trễ tới 120 ms. Tắt nó đi thì lần chậm nhất còn 31 ms, nhưng không tiết kiệm RAM hay CPU và tốn pin hơn.
 
 Số đo trên một máy CardputerZero, khi đang mở Claude Code:
 
@@ -106,9 +108,9 @@ Mọi thứ trong menu đều có lệnh tương ứng, dùng cho script:
 ```bash
 sudo ./cardputer-optimize.sh status
 sudo ./cardputer-optimize.sh list
-sudo ./cardputer-optimize.sh apply recommended     # tất cả trừ desktop
+sudo ./cardputer-optimize.sh apply recommended     # tất cả trừ wifi và desktop
 sudo ./cardputer-optimize.sh apply all
-sudo ./cardputer-optimize.sh apply gpu wifi
+sudo ./cardputer-optimize.sh apply gpu audio
 sudo ./cardputer-optimize.sh undo usb
 sudo ./cardputer-optimize.sh undo all
 sudo ./cardputer-optimize.sh backup

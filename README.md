@@ -61,13 +61,15 @@ The screen driver on this device barely uses the graphics reservation, so most o
 |---|---|---|---|---|
 | `gpu` | Lowers the graphics reservation from 128 MB to 32 MB | +94 MB RAM | None seen; screen, launcher and camera kept working | yes |
 | `swap` | Doubles compressed swap (zram) and lets it spill onto the SD card sooner | Big programs slow down instead of crashing | A little more SD card wear | yes |
-| `wifi` | Turns off Wi-Fi power saving | Smooth typing over SSH | Slightly more battery use | no |
+| `wifi` (optional) | Turns off Wi-Fi power saving | No memory or CPU saved. Over SSH, removes the occasional key press delayed by about 100 ms | More battery use | no |
 | `services` | Stops `rpcbind`, `nfs-blkmap`, `packagekit` | About 40 MB at boot | No NFS, no desktop software store (`apt` still works) | no |
 | `usb` | Lets the idle USB network adapter sleep | USB interrupts drop from about 8000/s to 0 | If a network cable is not detected after plugging in, undo this | no |
 | `audio` | Larger audio buffer (5 ms → 43 ms) | Launcher + sound system CPU from about 14% to 4% of one core | Sounds play about 40 ms later | yes |
 | `desktop` | Turns off the Raspberry Pi desktop | +150 MB RAM | No desktop on HDMI; launcher, SSH and terminal keep working | no |
 
-**Quick optimize** turns on everything except `desktop`, and asks about `desktop` separately.
+**Quick optimize** turns on everything except `wifi` and `desktop`. It asks about `desktop` separately; `wifi` is only available from **Choose optimizations one by one**.
+
+Why `wifi` is optional: measured on one device, Wi-Fi power saving left the usual SSH delay unchanged (about 10 ms) and only caused occasional spikes up to 120 ms. Turning it off cut the worst case to 31 ms, but saves no memory or CPU and uses more battery.
 
 Measured on one CardputerZero, with Claude Code open:
 
@@ -106,9 +108,9 @@ Everything in the menu is also available as a command, for scripts:
 ```bash
 sudo ./cardputer-optimize.sh status
 sudo ./cardputer-optimize.sh list
-sudo ./cardputer-optimize.sh apply recommended     # everything except desktop
+sudo ./cardputer-optimize.sh apply recommended     # everything except wifi and desktop
 sudo ./cardputer-optimize.sh apply all
-sudo ./cardputer-optimize.sh apply gpu wifi
+sudo ./cardputer-optimize.sh apply gpu audio
 sudo ./cardputer-optimize.sh undo usb
 sudo ./cardputer-optimize.sh undo all
 sudo ./cardputer-optimize.sh backup
