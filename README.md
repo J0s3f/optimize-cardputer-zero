@@ -153,3 +153,9 @@ On any other device the toolkit warns first. Settings that do not exist on a sys
 | Sound feels late | `sudo ./cardputer-optimize.sh undo audio`, then restart |
 | I want the desktop back | `sudo ./cardputer-optimize.sh undo desktop`, then restart |
 | Claude Code says `Not logged in` | Start `claude`, then type `/login` |
+
+## License
+
+The toolkit (the script, translations and documentation in this repository) is released under the [MIT License](LICENSE).
+
+The MIT License does not cover the Claude Code build attached to the releases. Claude Code is a product of Anthropic and its own license applies (see `LICENSE.md` inside the archive).

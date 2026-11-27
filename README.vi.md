@@ -151,3 +151,9 @@ Trên máy khác, bộ công cụ sẽ cảnh báo trước. Thiết lập nào 
 | Âm thanh bị trễ | `sudo ./cardputer-optimize.sh undo audio`, rồi khởi động lại |
 | Muốn có lại desktop | `sudo ./cardputer-optimize.sh undo desktop`, rồi khởi động lại |
 | Claude Code báo `Not logged in` | Chạy `claude` rồi gõ `/login` |
+
+## Giấy phép
+
+Bộ công cụ (script, bản dịch và tài liệu trong repo này) phát hành theo [giấy phép MIT](LICENSE).
+
+Giấy phép MIT không áp dụng cho bản build Claude Code đính kèm trong các bản phát hành. Claude Code là sản phẩm của Anthropic và theo giấy phép riêng (xem `LICENSE.md` trong file nén).
