@@ -155,6 +155,7 @@ On any other device the toolkit warns first. Settings that do not exist on a sys
 | Sound feels late | `sudo ./cardputer-optimize.sh undo audio`, then restart |
 | I want the desktop back | `sudo ./cardputer-optimize.sh undo desktop`, then restart |
 | Claude Code says `Not logged in` | Start `claude`, then type `/login` |
+| `apt install` ends with `Unit packagekit.service is masked` | Harmless: the `services` optimization turned off PackageKit, which apt tries to notify. The install itself succeeded. To silence it: `sudo ./cardputer-optimize.sh undo services` |
 
 ## License
 

@@ -153,6 +153,7 @@ Trên máy khác, bộ công cụ sẽ cảnh báo trước. Thiết lập nào 
 | Âm thanh bị trễ | `sudo ./cardputer-optimize.sh undo audio`, rồi khởi động lại |
 | Muốn có lại desktop | `sudo ./cardputer-optimize.sh undo desktop`, rồi khởi động lại |
 | Claude Code báo `Not logged in` | Chạy `claude` rồi gõ `/login` |
+| `apt install` kết thúc bằng `Unit packagekit.service is masked` | Không sao: tối ưu `services` đã tắt PackageKit nên apt báo không gọi được nó. Việc cài đặt vẫn thành công. Muốn hết báo lỗi: `sudo ./cardputer-optimize.sh undo services` |
 
 ## Giấy phép
 
