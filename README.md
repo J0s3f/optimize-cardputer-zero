@@ -1,6 +1,6 @@
 # Optimize Cardputer Zero
 
-A menu-driven toolkit that frees memory and background CPU on the **M5 CardputerZero** (Raspberry Pi Compute Module 0, 512 MB RAM), and installs a low-memory build of **Claude Code** that runs on it.
+A menu-driven toolkit that frees memory and background CPU on the **M5 CardputerZero** (Raspberry Pi Compute Module 0, 512 MB RAM), and installs a low-memory build of **Claude Code** and the **ZeroTerm** terminal.
 
 Tiếng Việt: [README.vi.md](README.vi.md)
 
@@ -13,10 +13,11 @@ Tiếng Việt: [README.vi.md](README.vi.md)
 │   3  Choose optimizations one by one                       │
 │   4  What does each optimization do?                       │
 │   5  Claude Code (install, update, sign in)                │
-│   6  Undo all optimizations                                │
-│   7  Back up current settings                              │
-│   8  Restart the device                                    │
-│   9  Language                                              │
+│   6  ZeroTerm terminal (install, update, remove)           │
+│   7  Undo all optimizations                                │
+│   8  Back up current settings                              │
+│   9  Restart the device                                    │
+│  10  Language                                              │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -34,11 +35,12 @@ Then:
 
 1. Pick **Quick optimize (recommended)** and answer the questions.
 2. Pick **Claude Code** and then **Install or update Claude Code** if you want it.
-3. Pick **Restart the device**.
+3. Pick **ZeroTerm terminal** and then **Install or update ZeroTerm** if you want it.
+4. Pick **Restart the device**.
 
 Use the arrow keys to move, Enter to choose, Space to tick boxes, Esc to go back.
 
-The menu starts in English. Item **9 Language** switches it to Tiếng Việt, 简体中文, 한국어 or 日本語, and the choice is remembered. Chinese, Korean and Japanese need an SSH client or terminal with a CJK font; the device's own text console cannot show them.
+The menu starts in English. Item **10 Language** switches it to Tiếng Việt, 简体中文, 한국어 or 日本語, and the choice is remembered. Chinese, Korean and Japanese need an SSH client or terminal with a CJK font; the device's own text console cannot show them.
 
 Every change can be undone from the same menu with **Undo all optimizations**.
 
@@ -101,6 +103,14 @@ Tips for a small device: use `/compact` or `/clear` when a conversation gets lon
 
 Claude Code is a product of Anthropic. The build offered here is an unofficial community build; your use of it is subject to Anthropic's terms. Only the 64-bit ARM build is published.
 
+## ZeroTerm
+
+[ZeroTerm](https://github.com/xnohat/zeroterm) is a tiny terminal made for the CardputerZero screen and keyboard: about 2 MB of memory, 7 text sizes, copy and paste, and a QR code that lets your phone send text to the device.
+
+The menu item **ZeroTerm terminal** installs the latest release from GitHub (the download is checked against the SHA256 that GitHub reports), updates it, or removes it. After installing, open **ZeroTerm** from the launcher; **Fn+H** shows its help.
+
+The launcher only reads its app list when it starts, so the toolkit restarts it after installing or removing. If ZeroTerm is open at that moment, the toolkit leaves the launcher alone, because restarting it would close ZeroTerm. Close ZeroTerm and run `systemctl --user restart APPLaunch`, or restart the device, to see the icon change.
+
 ## Command line
 
 Everything in the menu is also available as a command, for scripts:
@@ -116,6 +126,8 @@ sudo ./cardputer-optimize.sh undo all
 sudo ./cardputer-optimize.sh backup
 sudo ./cardputer-optimize.sh install-claude        # or: install-claude /path/or/url.tar.gz
 sudo ./cardputer-optimize.sh measure-claude
+sudo ./cardputer-optimize.sh install-zeroterm      # or: install-zeroterm /path/or/url.deb
+sudo ./cardputer-optimize.sh remove-zeroterm
 ```
 
 Set `CARDPUTER_LANG` to `en`, `vi`, `zh`, `ko` or `ja` to choose the language for one run, for example `sudo CARDPUTER_LANG=ja ./cardputer-optimize.sh status`.
@@ -149,12 +161,13 @@ On any other device the toolkit warns first. Settings that do not exist on a sys
 
 | Problem | What to do |
 |---|---|
-| The menu looks broken or has odd characters | Use a terminal with UTF-8 and a font that has the language's characters, or switch the menu back to English with item 9 |
+| The menu looks broken or has odd characters | Use a terminal with UTF-8 and a font that has the language's characters, or switch the menu back to English with item 10 |
 | `whiptail: command not found` | `sudo apt install whiptail` |
 | Network cable not detected after plugging in | `sudo ./cardputer-optimize.sh undo usb` |
 | Sound feels late | `sudo ./cardputer-optimize.sh undo audio`, then restart |
 | I want the desktop back | `sudo ./cardputer-optimize.sh undo desktop`, then restart |
 | Claude Code says `Not logged in` | Start `claude`, then type `/login` |
+| ZeroTerm icon missing after installing | ZeroTerm was open, so the launcher was not restarted. Close ZeroTerm, then `systemctl --user restart APPLaunch` |
 | `apt install` ends with `Unit packagekit.service is masked` | Harmless: the `services` optimization turned off PackageKit, which apt tries to notify. The install itself succeeded. To silence it: `sudo ./cardputer-optimize.sh undo services` |
 
 ## License

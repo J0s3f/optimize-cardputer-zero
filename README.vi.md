@@ -1,6 +1,6 @@
 # Optimize Cardputer Zero
 
-Bộ công cụ dạng menu giúp giải phóng RAM và CPU chạy nền trên **M5 CardputerZero** (Raspberry Pi Compute Module 0, RAM 512 MB), và cài bản **Claude Code** tiết kiệm bộ nhớ chạy được trên máy này.
+Bộ công cụ dạng menu giúp giải phóng RAM và CPU chạy nền trên **M5 CardputerZero** (Raspberry Pi Compute Module 0, RAM 512 MB), và cài bản **Claude Code** tiết kiệm bộ nhớ cùng terminal **ZeroTerm**.
 
 English: [README.md](README.md)
 
@@ -13,10 +13,11 @@ English: [README.md](README.md)
 │   3  Chọn từng tối ưu                                      │
 │   4  Mỗi tối ưu làm gì?                                    │
 │   5  Claude Code (cài, cập nhật, đăng nhập)                │
-│   6  Hoàn tác mọi tối ưu                                   │
-│   7  Sao lưu thiết lập hiện tại                            │
-│   8  Khởi động lại máy                                     │
-│   9  Ngôn ngữ (Language)                                   │
+│   6  Terminal ZeroTerm (cài, cập nhật, gỡ)                 │
+│   7  Hoàn tác mọi tối ưu                                   │
+│   8  Sao lưu thiết lập hiện tại                            │
+│   9  Khởi động lại máy                                     │
+│  10  Ngôn ngữ (Language)                                   │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -34,11 +35,12 @@ Sau đó:
 
 1. Chọn **Tối ưu nhanh (khuyên dùng)** và trả lời các câu hỏi.
 2. Chọn **Claude Code** rồi **Cài hoặc cập nhật Claude Code** nếu bạn muốn dùng.
-3. Chọn **Khởi động lại máy**.
+3. Chọn **Terminal ZeroTerm** rồi **Cài hoặc cập nhật ZeroTerm** nếu bạn muốn dùng.
+4. Chọn **Khởi động lại máy**.
 
 Dùng phím mũi tên để di chuyển, Enter để chọn, phím cách để đánh dấu, Esc để quay lại.
 
-Menu mặc định là tiếng Anh. Chọn mục **9 Language** để chuyển sang Tiếng Việt (hoặc 简体中文, 한국어, 日本語); lựa chọn được ghi nhớ cho các lần sau.
+Menu mặc định là tiếng Anh. Chọn mục **10 Language** để chuyển sang Tiếng Việt (hoặc 简体中文, 한국어, 日本語); lựa chọn được ghi nhớ cho các lần sau.
 
 Mọi thay đổi đều hoàn tác được ngay trong menu bằng **Hoàn tác mọi tối ưu**.
 
@@ -101,6 +103,14 @@ Mẹo cho máy nhỏ: dùng `/compact` hoặc `/clear` khi hội thoại dài, v
 
 Claude Code là sản phẩm của Anthropic. Bản build ở đây là bản cộng đồng không chính thức; việc sử dụng tuân theo điều khoản của Anthropic. Chỉ có bản cho ARM 64-bit.
 
+## ZeroTerm
+
+[ZeroTerm](https://github.com/xnohat/zeroterm) là terminal siêu nhẹ làm riêng cho màn hình và bàn phím CardputerZero: dùng khoảng 2 MB RAM, 7 cỡ chữ, copy và dán, và mã QR để gửi chữ từ điện thoại sang máy.
+
+Mục **Terminal ZeroTerm** trong menu cài bản mới nhất từ GitHub (file tải về được kiểm tra với mã SHA256 mà GitHub công bố), cập nhật, hoặc gỡ. Cài xong, mở **ZeroTerm** từ launcher; bấm **Fn+H** để xem trợ giúp.
+
+Launcher chỉ đọc danh sách app lúc khởi động, nên toolkit tự khởi động lại launcher sau khi cài hoặc gỡ. Nếu lúc đó ZeroTerm đang mở, toolkit để nguyên launcher, vì khởi động lại sẽ đóng ZeroTerm. Hãy thoát ZeroTerm rồi chạy `systemctl --user restart APPLaunch`, hoặc khởi động lại máy, để icon được cập nhật.
+
 ## Dòng lệnh
 
 Mọi thứ trong menu đều có lệnh tương ứng, dùng cho script:
@@ -116,6 +126,8 @@ sudo ./cardputer-optimize.sh undo all
 sudo ./cardputer-optimize.sh backup
 sudo ./cardputer-optimize.sh install-claude        # hoặc: install-claude /đường/dẫn/hoặc/link.tar.gz
 sudo ./cardputer-optimize.sh measure-claude
+sudo ./cardputer-optimize.sh install-zeroterm      # hoặc: install-zeroterm /đường/dẫn/hoặc/link.deb
+sudo ./cardputer-optimize.sh remove-zeroterm
 ```
 
 Đặt `CARDPUTER_LANG` là `en`, `vi`, `zh`, `ko` hoặc `ja` để chọn ngôn ngữ cho một lần chạy, ví dụ `sudo CARDPUTER_LANG=vi ./cardputer-optimize.sh status`.
@@ -147,12 +159,13 @@ Trên máy khác, bộ công cụ sẽ cảnh báo trước. Thiết lập nào 
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Menu vỡ chữ hoặc có ký tự lạ | Dùng terminal hỗ trợ UTF-8 và font có đủ ký tự của ngôn ngữ đó, hoặc chuyển menu về English ở mục 9 |
+| Menu vỡ chữ hoặc có ký tự lạ | Dùng terminal hỗ trợ UTF-8 và font có đủ ký tự của ngôn ngữ đó, hoặc chuyển menu về English ở mục 10 |
 | `whiptail: command not found` | `sudo apt install whiptail` |
 | Cắm dây mạng không nhận | `sudo ./cardputer-optimize.sh undo usb` |
 | Âm thanh bị trễ | `sudo ./cardputer-optimize.sh undo audio`, rồi khởi động lại |
 | Muốn có lại desktop | `sudo ./cardputer-optimize.sh undo desktop`, rồi khởi động lại |
 | Claude Code báo `Not logged in` | Chạy `claude` rồi gõ `/login` |
+| Cài xong không thấy icon ZeroTerm | Lúc cài ZeroTerm đang mở nên launcher chưa được khởi động lại. Thoát ZeroTerm rồi chạy `systemctl --user restart APPLaunch` |
 | `apt install` kết thúc bằng `Unit packagekit.service is masked` | Không sao: tối ưu `services` đã tắt PackageKit nên apt báo không gọi được nó. Việc cài đặt vẫn thành công. Muốn hết báo lỗi: `sudo ./cardputer-optimize.sh undo services` |
 
 ## Giấy phép

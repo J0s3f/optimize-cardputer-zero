@@ -8,7 +8,7 @@
 #
 # Every change is recorded under /var/lib/cardputer-optimize and can be undone.
 # Translations live in lang/<code>.sh; English is built in below.
-VERSION="1.1.1"
+VERSION="1.2.0"
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -22,6 +22,7 @@ CLAUDE_BIN=/usr/local/bin/claude
 HEAP_MB=640
 RELEASE_URL="https://github.com/xnohat/optimize-cardputer-zero/releases/latest/download"
 CLAUDE_ASSET="claude-code-linux-arm64.tar.gz"
+ZT_REPO="xnohat/zeroterm"
 USB_LAN_VENDOR=0fe6
 USB_LAN_PRODUCT=9900
 
@@ -156,6 +157,29 @@ EN[cm.5]='Remove Claude Code'
 EN[cm.6]='How do I sign in?'
 EN[cm.src_prompt]='Path or web link of a Claude Code .tar.gz build.\nOnly install builds from someone you trust.'
 EN[cm.remove_q]='Remove Claude Code from this device?'
+EN[main.zt]='ZeroTerm terminal (install, update, remove)'
+EN[zt.title]='ZeroTerm: %s'
+EN[zt.1]='Install or update ZeroTerm (latest release)'
+EN[zt.2]='Install from my own .deb file or link'
+EN[zt.3]='Remove ZeroTerm'
+EN[zt.4]='What is ZeroTerm?'
+EN[zt.about]='ZeroTerm is a tiny terminal made for the CardputerZero screen and keyboard. It uses about 2 MB of memory.\n\n - Open it from the launcher: find the ZeroTerm icon and press Enter.\n - Fn+H: help.  Alt+1 / Alt+2: smaller or bigger text.\n - Alt+S: select and copy.  Alt+V: paste.\n - Alt+Q: shows a QR code; scan it with your phone to send text to the device.\n\nMore: github.com/xnohat/zeroterm'
+EN[zt.src_prompt]='Path or web link of a zeroterm .deb package.\nOnly install packages from someone you trust.'
+EN[zt.remove_q]='Remove ZeroTerm from this device?\n\nYour clipboard history and settings in your home folder are kept.'
+EN[zt.checking]='Checking the latest ZeroTerm release...'
+EN[zt.no_reach]='Could not reach GitHub. Check the internet connection.'
+EN[zt.no_asset]='The latest ZeroTerm release has no package for this device.'
+EN[zt.no_digest]='GitHub did not report a checksum for the package, so it was not installed.'
+EN[zt.arm64_only]='The published ZeroTerm package is for 64-bit ARM only.'
+EN[zt.up_to_date]='ZeroTerm %s is already the latest version.'
+EN[zt.not_deb]='That file is not a ZeroTerm .deb package.'
+EN[zt.install_fail]='ZeroTerm did not install. See the messages above.'
+EN[zt.installed]='ZeroTerm %s installed.'
+EN[zt.removed]='ZeroTerm removed. Clipboard history and settings in your home folder were kept.'
+EN[zt.missing]='ZeroTerm is not installed.'
+EN[zt.launcher_restarted]='The launcher was restarted so its app list is up to date.'
+EN[zt.launcher_later]='ZeroTerm is open, so the launcher was not restarted (that would close it). Close ZeroTerm, then run: systemctl --user restart APPLaunch  (or restart the device).'
+EN[zt.open_hint]='Open it from the launcher: find the ZeroTerm icon and press Enter. Fn+H shows its help.'
 EN[cm.signin]='1. Leave this menu and type:  claude\n2. The first start takes 10 to 20 seconds. Pick a colour theme with Enter.\n3. Type  /login  and press Enter.\n4. A web link appears. Open it in a browser on your phone or computer and sign in to your Claude account.\n5. Copy the code the website shows and paste it back into the terminal.\n\nIf you have an API key instead, run this before starting:\n  export ANTHROPIC_API_KEY=sk-ant-...'
 
 # ---------------------------------------------------------------- helpers ---
@@ -519,7 +543,7 @@ node_bin() {
 row() { local l="$1" w; w="$(width "$l")"; printf '%s%*s : %s\n' "$l" $((12 - w)) '' "$2"; }
 
 status_text() {
-  local id st mark gpu="" boot nb cv mem
+  local id st mark gpu="" boot nb cv zv mem
   if have vcgencmd; then gpu="$(vcgencmd get_mem gpu 2>/dev/null | cut -d= -f2)"; fi
   boot="$(systemctl is-system-running 2>/dev/null || true)"
   case "$boot" in
@@ -537,6 +561,8 @@ status_text() {
   row "$(t st.startup)" "$boot"
   if [ -n "$nb" ]; then row "Node.js" "$("$nb" -v 2>/dev/null)"; else row "Node.js" "$(t st.not_installed)"; fi
   row "Claude Code" "${cv:-$(t st.not_installed)}"
+  zv="$(zeroterm_version)"
+  row "ZeroTerm" "${zv:-$(t st.not_installed)}"
   say "$(t st.opts)"
   for id in $TWEAKS; do
     st="$("${id}_state")"
@@ -720,6 +746,101 @@ measure_claude() {
   say "$(t cl.real_session)"
 }
 
+# --------------------------------------------------------------- ZeroTerm ---
+
+# "0.1.0" when installed, empty otherwise
+zeroterm_version() {
+  local s
+  s="$(dpkg-query -W -f='${db:Status-Status} ${Version}' zeroterm 2>/dev/null || true)"
+  case "$s" in installed\ *) echo "${s#installed }" ;; esac
+}
+
+# The launcher reads its app list only at start. ZeroTerm runs under the
+# launcher, so restarting the launcher closes any open ZeroTerm window, and
+# this script with it when it was started from there.
+refresh_launcher() {
+  as_user systemctl --user cat APPLaunch.service >/dev/null 2>&1 || return 0
+  if pgrep -x zeroterm >/dev/null 2>&1; then
+    say "$(t zt.launcher_later)"
+  else
+    as_user systemctl --user restart APPLaunch.service >/dev/null 2>&1 || true
+    say "$(t zt.launcher_restarted)"
+  fi
+}
+
+# Prints "version url sha256" for the arm64 .deb of the latest release.
+zt_latest() {
+  curl -fsSL "https://api.github.com/repos/$ZT_REPO/releases/latest" 2>/dev/null | python3 -I -c '
+import json, sys
+r = json.load(sys.stdin)
+for a in r.get("assets", []):
+    if a["name"].startswith("zeroterm_") and a["name"].endswith("_arm64.deb"):
+        d = (a.get("digest") or "")
+        print(r["tag_name"].lstrip("v"), a["browser_download_url"], d[7:] if d.startswith("sha256:") else "-")
+        break
+' 2>/dev/null
+}
+
+# install_zeroterm [deb path or URL]; with no argument, the latest GitHub release.
+install_zeroterm() {
+  local src="${1:-}" tmp deb info ver url want cur
+  have apt-get || return 1
+  tmp="$(mktemp -d /var/tmp/cardputer-zt.XXXXXX)"
+  chmod 755 "$tmp"   # apt reads the file as its own unprivileged user
+  deb="$tmp/zeroterm.deb"
+  if [ -z "$src" ]; then
+    if [ "$(uname -m)" != aarch64 ]; then rm -rf "$tmp"; say "$(t zt.arm64_only)"; return 1; fi
+    say "$(t zt.checking)"
+    info="$(zt_latest)"
+    if [ -z "$info" ]; then
+      rm -rf "$tmp"
+      if curl -fsS -o /dev/null "https://api.github.com/repos/$ZT_REPO" 2>/dev/null; then say "$(t zt.no_asset)"; else say "$(t zt.no_reach)"; fi
+      return 1
+    fi
+    read -r ver url want <<<"$info"
+    cur="$(zeroterm_version)"
+    if [ "$cur" = "$ver" ]; then rm -rf "$tmp"; say "$(t zt.up_to_date "$ver")"; return 0; fi
+    if [ "$want" = - ]; then rm -rf "$tmp"; say "$(t zt.no_digest)"; return 1; fi
+    say "$(t dl.doing "$(basename "$url")")"
+    if ! curl -fSL --progress-bar -o "$deb" "$url"; then rm -rf "$tmp"; say "$(t dl.failed_net)"; return 1; fi
+    if [ "$(sha256sum "$deb" | cut -d' ' -f1)" != "$want" ]; then rm -rf "$tmp"; say "$(t dl.bad_sum)"; return 1; fi
+  else
+    case "$src" in
+      http://*|https://*)
+        say "$(t dl.doing "$src")"
+        if ! curl -fSL --progress-bar -o "$deb" "$src"; then rm -rf "$tmp"; say "$(t dl.failed)"; return 1; fi ;;
+      *)
+        if [ ! -f "$src" ]; then rm -rf "$tmp"; say "$(t cl.not_found "$src")"; return 1; fi
+        cp "$src" "$deb" ;;
+    esac
+  fi
+  chmod 644 "$deb"
+  if [ "$(dpkg-deb -f "$deb" Package 2>/dev/null)" != zeroterm ]; then
+    rm -rf "$tmp"; say "$(t zt.not_deb)"; return 1
+  fi
+  # apt pulls in libqrencode4 if it is missing. Its exit code can be spoiled
+  # by unrelated hooks, so check the package state instead.
+  apt-get install -y --allow-downgrades "$deb"
+  rm -rf "$tmp"
+  ver="$(zeroterm_version)"
+  if [ -z "$ver" ]; then say "$(t zt.install_fail)"; return 1; fi
+  log "install zeroterm $ver"
+  say ""
+  say "$(t zt.installed "$ver")"
+  refresh_launcher
+  say "$(t zt.open_hint)"
+}
+
+remove_zeroterm() {
+  if [ -z "$(zeroterm_version)" ]; then say "$(t zt.missing)"; return 0; fi
+  apt-get remove -y zeroterm
+  if [ -n "$(zeroterm_version)" ]; then return 1; fi
+  log "remove zeroterm"
+  say ""
+  say "$(t zt.removed)"
+  refresh_launcher
+}
+
 # -------------------------------------------------------------------- TUI ---
 
 dims() {
@@ -870,6 +991,22 @@ ui_claude() {
   done
 }
 
+ui_zeroterm() {
+  local c src zv
+  while true; do
+    zv="$(zeroterm_version)"
+    c="$(ui_menu "$(t zt.title "${zv:-$(t st.not_installed)}")" \
+      1 "$(t zt.1)" 2 "$(t zt.2)" 3 "$(t zt.3)" 4 "$(t zt.4)")" || return 0
+    case "$c" in
+      1) ui_run install_zeroterm ;;
+      2) src="$(ui_input "$(t zt.src_prompt)")" || continue
+         [ -n "$src" ] && ui_run install_zeroterm "$src" ;;
+      3) ui_yesno "$(t zt.remove_q)" && ui_run remove_zeroterm ;;
+      4) ui_msg "$(t zt.about)" ;;
+    esac
+  done
+}
+
 ui_backup() { ui_msg "$(t backup.saved "$(do_backup)")"; }
 
 ui_reboot() {
@@ -897,18 +1034,19 @@ $(t main.reboot_needed)"
     dims
     c="$(wt --ok-button "$(t btn.ok)" --cancel-button "$(t btn.exit)" --menu "$text" "$H" "$W" "$MH" \
       1 "$(t main.1)" 2 "$(t main.2)" 3 "$(t main.3)" 4 "$(t main.4)" 5 "$(t main.5)" \
-      6 "$(t main.6)" 7 "$(t main.7)" 8 "$(t main.8)" 9 "$lang_item" \
+      6 "$(t main.zt)" 7 "$(t main.6)" 8 "$(t main.7)" 9 "$(t main.8)" 10 "$lang_item" \
       3>&1 1>&2 2>&3)" || break
     case "$c" in
-      1) ui_status ;;
-      2) ui_quick ;;
-      3) ui_choose ;;
-      4) ui_explain ;;
-      5) ui_claude ;;
-      6) ui_undo_all ;;
-      7) ui_backup ;;
-      8) ui_reboot ;;
-      9) ui_language ;;
+      1)  ui_status ;;
+      2)  ui_quick ;;
+      3)  ui_choose ;;
+      4)  ui_explain ;;
+      5)  ui_claude ;;
+      6)  ui_zeroterm ;;
+      7)  ui_undo_all ;;
+      8)  ui_backup ;;
+      9)  ui_reboot ;;
+      10) ui_language ;;
     esac
   done
   clear
@@ -936,6 +1074,10 @@ cardputer-optimize $VERSION
                                 default: the optimized build published with this toolkit)
   sudo $0 remove-claude
   sudo $0 measure-claude        report Claude Code memory use
+  sudo $0 install-zeroterm [SRC]
+                                install or update the ZeroTerm terminal (SRC = .deb path or URL;
+                                default: the latest release of github.com/$ZT_REPO)
+  sudo $0 remove-zeroterm
 
 Ids: $TWEAKS
 Language: CARDPUTER_LANG=en|vi|zh|ko|ja (default en; the menu remembers its own choice)
@@ -983,6 +1125,8 @@ main() {
     install-claude) install_claude "${1:-}" || rc=1 ;;
     remove-claude)  remove_claude || rc=1 ;;
     measure-claude) measure_claude || rc=1 ;;
+    install-zeroterm) install_zeroterm "${1:-}" || rc=1 ;;
+    remove-zeroterm)  remove_zeroterm || rc=1 ;;
     *) usage; exit 2 ;;
   esac
   exit $rc
