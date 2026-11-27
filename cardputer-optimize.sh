@@ -8,7 +8,7 @@
 #
 # Every change is recorded under /var/lib/cardputer-optimize and can be undone.
 # Translations live in lang/<code>.sh; English is built in below.
-VERSION="1.2.0"
+VERSION="1.2.1"
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -50,6 +50,13 @@ EN[title.usb]='Let the idle USB network adapter sleep'
 EN[title.audio]='Larger audio buffer (less background CPU)'
 EN[title.desktop]='Turn off the Raspberry Pi desktop (+150 MB RAM)'
 
+EN[short.gpu]='Free unused GPU memory (+94MB)'
+EN[short.swap]='Bigger swap (zram + SD card)'
+EN[short.wifi]='Wi-Fi power saving off'
+EN[short.services]='Stop unused services'
+EN[short.usb]='Let idle USB network sleep'
+EN[short.audio]='Bigger audio buffer'
+EN[short.desktop]='Desktop off (+150MB)'
 EN[desc.gpu]='The system reserves 128 MB of the 512 MB for the graphics chip, but the screen driver on this device barely uses it. This lowers it to 32 MB so programs get the rest.\n\nTrade-off: none seen. Screen, launcher and camera kept working.\nNeeds a reboot.'
 EN[desc.swap]='When memory runs out the system squeezes idle data into compressed memory (zram). This doubles that space and lets it spill onto the SD card sooner, so big programs slow down instead of crashing.\n\nTrade-off: a little more wear on the SD card.\nNeeds a reboot.'
 EN[desc.wifi]='Wi-Fi naps between packets to save battery. Over SSH this now and then delays a key press by about 100 ms. This keeps Wi-Fi awake.\n\nIt saves no memory or CPU. Measured on one device: the usual delay stayed about 10 ms, the worst delay went from 120 ms to 31 ms.\n\nTrade-off: more battery use. Not part of Quick optimize.\nWorks immediately.'
@@ -128,7 +135,7 @@ EN[main.1]='Show device status'
 EN[main.2]='Quick optimize (recommended)'
 EN[main.3]='Choose optimizations one by one'
 EN[main.4]='What does each optimization do?'
-EN[main.5]='Claude Code (install, update, sign in)'
+EN[main.5]='Claude Code'
 EN[main.6]='Undo all optimizations'
 EN[main.7]='Back up current settings'
 EN[main.8]='Restart the device'
@@ -149,18 +156,18 @@ EN[reboot.confirm]='Restart the device now?\n\nSSH will disconnect. Wait about o
 EN[lang.pick]='Choose the menu language.'
 
 EN[cm.title]='Claude Code: %s'
-EN[cm.1]='Install or update Claude Code (optimized build)'
+EN[cm.1]='Install or update Claude Code'
 EN[cm.2]='Install from my own file or link'
 EN[cm.3]='Install or update Node.js only'
-EN[cm.4]='Check how much memory Claude Code uses'
+EN[cm.4]='Check its memory use'
 EN[cm.5]='Remove Claude Code'
 EN[cm.6]='How do I sign in?'
 EN[cm.src_prompt]='Path or web link of a Claude Code .tar.gz build.\nOnly install builds from someone you trust.'
 EN[cm.remove_q]='Remove Claude Code from this device?'
-EN[main.zt]='ZeroTerm terminal (install, update, remove)'
+EN[main.zt]='ZeroTerm terminal'
 EN[zt.title]='ZeroTerm: %s'
-EN[zt.1]='Install or update ZeroTerm (latest release)'
-EN[zt.2]='Install from my own .deb file or link'
+EN[zt.1]='Install or update ZeroTerm'
+EN[zt.2]='Install from my own .deb or link'
 EN[zt.3]='Remove ZeroTerm'
 EN[zt.4]='What is ZeroTerm?'
 EN[zt.about]='ZeroTerm is a tiny terminal made for the CardputerZero screen and keyboard. It uses about 2 MB of memory.\n\n - Open it from the launcher: find the ZeroTerm icon and press Enter.\n - Fn+H: help.  Alt+1 / Alt+2: smaller or bigger text.\n - Alt+S: select and copy.  Alt+V: paste.\n - Alt+Q: shows a QR code; scan it with your phone to send text to the device.\n\nMore: github.com/xnohat/zeroterm'
@@ -487,15 +494,15 @@ apply_tweak() {
   local id="$1" st
   st="$("${id}_state")"
   case "$st" in
-    na) say "  -  $(tweak_title "$id"): $(t res.na)"; return 0 ;;
-    on) say "  =  $(tweak_title "$id"): $(t res.already_on)"; return 0 ;;
+    na) say "  -  $(tweak_label "$id"): $(t res.na)"; return 0 ;;
+    on) say "  =  $(tweak_label "$id"): $(t res.already_on)"; return 0 ;;
   esac
   if "${id}_apply" && [ "$("${id}_state")" = on ]; then
     log "apply $id ok"
-    say "  +  $(tweak_title "$id"): $(t res.turned_on)"
+    say "  +  $(tweak_label "$id"): $(t res.turned_on)"
   else
     log "apply $id FAILED"
-    say "  !  $(tweak_title "$id"): $(t res.failed)"
+    say "  !  $(tweak_label "$id"): $(t res.failed)"
     return 1
   fi
 }
@@ -505,14 +512,14 @@ undo_tweak() {
   st="$("${id}_state")"
   case "$st" in
     na)  return 0 ;;
-    off) say "  =  $(tweak_title "$id"): $(t res.already_off)"; return 0 ;;
+    off) say "  =  $(tweak_label "$id"): $(t res.already_off)"; return 0 ;;
   esac
   if "${id}_undo" && [ "$("${id}_state")" != on ]; then
     log "undo $id ok"
-    say "  -  $(tweak_title "$id"): $(t res.undone)"
+    say "  -  $(tweak_label "$id"): $(t res.undone)"
   else
     log "undo $id FAILED"
-    say "  !  $(tweak_title "$id"): $(t res.undo_failed)"
+    say "  !  $(tweak_label "$id"): $(t res.undo_failed)"
     return 1
   fi
 }
@@ -571,7 +578,7 @@ status_text() {
       off) mark="[ off ]" ;;
       *)   mark="[ n/a ]" ;;
     esac
-    say " $mark $(tweak_title "$id")"
+    say " $mark $(tweak_label "$id")"
   done
   if reboot_pending; then
     say ""
@@ -843,29 +850,89 @@ remove_zeroterm() {
 
 # -------------------------------------------------------------------- TUI ---
 
+COMPACT=0
+FITTED=()
+
+# dims [TEXT]: dialog size for this terminal, and list height below TEXT.
+# Under 64x20 (ZeroTerm on the device's own screen is about 53x14) dialogs
+# take the whole screen and lists use short labels.
 dims() {
-  local r c
+  local r c n
   read -r r c < <(stty size 2>/dev/null || echo "24 80")
-  H=$((r - 2)); [ "$H" -gt 22 ] && H=22; [ "$H" -lt 10 ] && H=10
-  W=$((c - 4)); [ "$W" -gt 76 ] && W=76; [ "$W" -lt 40 ] && W=40
-  MH=$((H - 9)); [ "$MH" -lt 3 ] && MH=3
+  [ "${r:-0}" -gt 0 ] 2>/dev/null || r=24
+  [ "${c:-0}" -gt 0 ] 2>/dev/null || c=80
+  if [ "$c" -lt 64 ] || [ "$r" -lt 20 ]; then
+    COMPACT=1; H=$r; W=$c
+  else
+    COMPACT=0
+    H=$((r - 2)); [ "$H" -gt 22 ] && H=22
+    W=$((c - 4)); [ "$W" -gt 76 ] && W=76
+  fi
+  [ "$H" -lt 8 ] && H=8
+  [ "$W" -lt 30 ] && W=30
+  n=1
+  [ -n "${1:-}" ] && n="$(text_lines "$1" $((W - 4)))"
+  # borders, blank lines and buttons take 6 rows besides the text and the list
+  MH=$((H - 6 - n)); [ "$MH" -lt 2 ] && MH=2
+}
+
+# text_lines TEXT COLS: rows TEXT takes when wrapped at COLS display columns.
+# (fold counts bytes, so accented and CJK text would look twice as long.)
+text_lines() {
+  local line w n=0 cols="$2"
+  while IFS= read -r line; do
+    w="$(width "$line")"
+    if [ "$w" -eq 0 ]; then n=$((n + 1)); else n=$((n + (w + cols - 1) / cols)); fi
+  done <<<"$1"
+  echo "$n"
+}
+
+# tweak_label ID: the short title on small screens, the full one otherwise
+tweak_label() {
+  if [ "$COMPACT" = 1 ]; then t "short.$1"; else tweak_title "$1"; fi
+}
+
+# fit TEXT MAX: TEXT cut to MAX display columns, marked with ~ when cut
+fit() {
+  local s="$1" max="$2"
+  if [ "$(width "$s")" -le "$max" ]; then printf '%s' "$s"; return; fi
+  s="${s:0:$max}"
+  while [ -n "$s" ] && [ "$(width "$s")" -gt $((max - 1)) ]; do s="${s:0:${#s}-1}"; done
+  printf '%s~' "$s"
+}
+
+# fit_items STEP ITEMS...: whiptail list items with their text cut to the
+# room left in the box (whiptail does not cut, it draws past the border).
+# STEP is 2 for a menu (tag text), 3 for a checklist (tag text state).
+fit_items() {
+  local step=$1; shift
+  local a=("$@") i tagw=0 room
+  for ((i = 0; i < ${#a[@]}; i += step)); do
+    [ "${#a[i]}" -gt "$tagw" ] && tagw=${#a[i]}
+  done
+  room=$((W - 9 - tagw))
+  [ "$step" = 3 ] && room=$((room - 4))
+  for ((i = 1; i < ${#a[@]}; i += step)); do a[i]="$(fit "${a[i]}" "$room")"; done
+  FITTED=("${a[@]}")
 }
 # --scrolltext draws its text over the right border, so only use it when the
-# text is too long to fit. Wide characters make fold overcount, which only
-# errs toward scrolling.
+# text is too long to fit. Word wrapping can add a line or two that this
+# count misses, so leave one row spare.
 scroll_flag() {
   local n
-  n="$(printf '%s\n' "$1" | fold -s -w $((W - 5)) | wc -l)"
-  if [ "$n" -gt $((H - 6)) ]; then echo --scrolltext; fi
+  n="$(text_lines "$1" $((W - 5)))"
+  if [ "$n" -gt $((H - 7)) ]; then echo --scrolltext; fi
 }
 wt() { whiptail --title "$TITLE" "$@"; }
 ui_msg() { dims; wt --ok-button "$(t btn.ok)" $(scroll_flag "$1") --msgbox "$1" "$H" "$W"; }
 ui_yesno() { dims; wt --yes-button "$(t btn.yes)" --no-button "$(t btn.no)" $(scroll_flag "$1") --yesno "$1" "$H" "$W"; }
 ui_input() { dims; wt --ok-button "$(t btn.ok)" --cancel-button "$(t btn.cancel)" --inputbox "$1" "$H" "$W" "${2:-}" 3>&1 1>&2 2>&3; }
-ui_menu() {  # TEXT ITEMS...
+ui_menu() {  # TEXT ITEMS...   (MENU_CANCEL overrides the cancel button label)
   local text="$1"; shift
-  dims
-  wt --ok-button "$(t btn.ok)" --cancel-button "$(t btn.back)" --menu "$text" "$H" "$W" "$MH" "$@" 3>&1 1>&2 2>&3
+  dims "$text"
+  fit_items 2 "$@"
+  wt --ok-button "$(t btn.ok)" --cancel-button "${MENU_CANCEL:-$(t btn.back)}" \
+    --menu "$text" "$H" "$W" "$MH" "${FITTED[@]}" 3>&1 1>&2 2>&3
 }
 
 # Run a command outside the dialog so downloads can show progress.
@@ -887,7 +954,7 @@ ui_language() {
   load_lang
 }
 
-ui_status() { ui_msg "$(status_text)"; }
+ui_status() { dims; ui_msg "$(status_text)"; }
 
 ui_quick() {
   local list="$RECOMMENDED" out
@@ -912,14 +979,15 @@ $out"
 
 ui_choose() {
   local id st args=() sel changes="" out
+  dims "$(t choose.help)"
   for id in $TWEAKS; do
     st="$("${id}_state")"
     [ "$st" = na ] && continue
-    args+=("$id" "$(tweak_title "$id")" "$([ "$st" = on ] && echo ON || echo OFF)")
+    args+=("$id" "$(tweak_label "$id")" "$([ "$st" = on ] && echo ON || echo OFF)")
   done
-  dims
+  fit_items 3 "${args[@]}"
   sel="$(wt --ok-button "$(t btn.ok)" --cancel-button "$(t btn.back)" --separate-output --checklist \
-    "$(t choose.help)" "$H" "$W" "$MH" "${args[@]}" 3>&1 1>&2 2>&3)" || return 0
+    "$(t choose.help)" "$H" "$W" "$MH" "${FITTED[@]}" 3>&1 1>&2 2>&3)" || return 0
   for id in $TWEAKS; do
     st="$("${id}_state")"
     [ "$st" = na ] && continue
@@ -934,9 +1002,9 @@ ui_choose() {
   for id in $changes; do
     case "$id" in
       +*) out="$out
- $(t choose.on):  $(tweak_title "${id#+}")" ;;
+ $(t choose.on):  $(tweak_label "${id#+}")" ;;
       -*) out="$out
- $(t choose.undo):  $(tweak_title "${id#-}")" ;;
+ $(t choose.undo):  $(tweak_label "${id#-}")" ;;
     esac
   done
   ui_yesno "$(t choose.will)
@@ -954,7 +1022,8 @@ $out"
 
 ui_explain() {
   local id args=() c
-  for id in $TWEAKS; do args+=("$id" "$(tweak_title "$id")"); done
+  dims
+  for id in $TWEAKS; do args+=("$id" "$(tweak_label "$id")"); done
   while true; do
     c="$(ui_menu "$(t explain.pick)" "${args[@]}")" || return 0
     ui_msg "$(tweak_title "$c")
@@ -1031,11 +1100,9 @@ $(t main.reboot_needed)"
     # keep the word "Language" visible so anyone can switch back
     lang_item="$(t menu.language)"
     [ "$UI_LANG" = en ] || lang_item="$lang_item (Language)"
-    dims
-    c="$(wt --ok-button "$(t btn.ok)" --cancel-button "$(t btn.exit)" --menu "$text" "$H" "$W" "$MH" \
+    c="$(MENU_CANCEL="$(t btn.exit)" ui_menu "$text" \
       1 "$(t main.1)" 2 "$(t main.2)" 3 "$(t main.3)" 4 "$(t main.4)" 5 "$(t main.5)" \
-      6 "$(t main.zt)" 7 "$(t main.6)" 8 "$(t main.7)" 9 "$(t main.8)" 10 "$lang_item" \
-      3>&1 1>&2 2>&3)" || break
+      6 "$(t main.zt)" 7 "$(t main.6)" 8 "$(t main.7)" 9 "$(t main.8)" 10 "$lang_item")" || break
     case "$c" in
       1)  ui_status ;;
       2)  ui_quick ;;

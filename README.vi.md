@@ -12,8 +12,8 @@ English: [README.md](README.md)
 │   2  Tối ưu nhanh (khuyên dùng)                            │
 │   3  Chọn từng tối ưu                                      │
 │   4  Mỗi tối ưu làm gì?                                    │
-│   5  Claude Code (cài, cập nhật, đăng nhập)                │
-│   6  Terminal ZeroTerm (cài, cập nhật, gỡ)                 │
+│   5  Claude Code                                           │
+│   6  Terminal ZeroTerm                                     │
 │   7  Hoàn tác mọi tối ưu                                   │
 │   8  Sao lưu thiết lập hiện tại                            │
 │   9  Khởi động lại máy                                     │

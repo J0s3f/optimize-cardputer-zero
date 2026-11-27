@@ -12,8 +12,8 @@ Tiếng Việt: [README.vi.md](README.vi.md)
 │   2  Quick optimize (recommended)                          │
 │   3  Choose optimizations one by one                       │
 │   4  What does each optimization do?                       │
-│   5  Claude Code (install, update, sign in)                │
-│   6  ZeroTerm terminal (install, update, remove)           │
+│   5  Claude Code                                           │
+│   6  ZeroTerm terminal                                     │
 │   7  Undo all optimizations                                │
 │   8  Back up current settings                              │
 │   9  Restart the device                                    │
