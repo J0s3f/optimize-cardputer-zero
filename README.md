@@ -1,0 +1,155 @@
+# Optimize Cardputer Zero
+
+A menu-driven toolkit that frees memory and background CPU on the **M5 CardputerZero** (Raspberry Pi Compute Module 0, 512 MB RAM), and installs a low-memory build of **Claude Code** that runs on it.
+
+Tiếng Việt: [README.vi.md](README.vi.md)
+
+```
+┌──────────────────── Cardputer Optimize ────────────────────┐
+│ Memory: 282 / 446 MB free                                  │
+│                                                            │
+│   1  Show device status                                    │
+│   2  Quick optimize (recommended)                          │
+│   3  Choose optimizations one by one                       │
+│   4  What does each optimization do?                       │
+│   5  Claude Code (install, update, sign in)                │
+│   6  Undo all optimizations                                │
+│   7  Back up current settings                              │
+│   8  Restart the device                                    │
+│   9  Language                                              │
+└────────────────────────────────────────────────────────────┘
+```
+
+## Quick start
+
+Connect to the device over SSH (or open its terminal) and run:
+
+```bash
+git clone https://github.com/xnohat/optimize-cardputer-zero
+cd optimize-cardputer-zero
+sudo ./cardputer-optimize.sh
+```
+
+Then:
+
+1. Pick **Quick optimize (recommended)** and answer the questions.
+2. Pick **Claude Code** and then **Install or update Claude Code** if you want it.
+3. Pick **Restart the device**.
+
+Use the arrow keys to move, Enter to choose, Space to tick boxes, Esc to go back.
+
+The menu starts in English. Item **9 Language** switches it to Tiếng Việt, 简体中文, 한국어 or 日本語, and the choice is remembered. Chinese, Korean and Japanese need an SSH client or terminal with a CJK font; the device's own text console cannot show them.
+
+Every change can be undone from the same menu with **Undo all optimizations**.
+
+## Why does a 512 MB device show only about 350 MB?
+
+The memory is all there, but it is split before Linux starts:
+
+| Part | Size |
+|---|---|
+| Physical RAM | 512 MB |
+| Reserved for the graphics chip (`gpu_mem=128`) | −128 MB |
+| Kept by the kernel | about −32 MB |
+| What `free -m` shows | 352 MB |
+
+The screen driver on this device barely uses the graphics reservation, so most of it can be handed back.
+
+## What the optimizations do
+
+| Id | What it does | You gain | Trade-off | Reboot |
+|---|---|---|---|---|
+| `gpu` | Lowers the graphics reservation from 128 MB to 32 MB | +94 MB RAM | None seen; screen, launcher and camera kept working | yes |
+| `swap` | Doubles compressed swap (zram) and lets it spill onto the SD card sooner | Big programs slow down instead of crashing | A little more SD card wear | yes |
+| `wifi` | Turns off Wi-Fi power saving | Smooth typing over SSH | Slightly more battery use | no |
+| `services` | Stops `rpcbind`, `nfs-blkmap`, `packagekit` | About 40 MB at boot | No NFS, no desktop software store (`apt` still works) | no |
+| `usb` | Lets the idle USB network adapter sleep | USB interrupts drop from about 8000/s to 0 | If a network cable is not detected after plugging in, undo this | no |
+| `audio` | Larger audio buffer (5 ms → 43 ms) | Launcher + sound system CPU from about 14% to 4% of one core | Sounds play about 40 ms later | yes |
+| `desktop` | Turns off the Raspberry Pi desktop | +150 MB RAM | No desktop on HDMI; launcher, SSH and terminal keep working | no |
+
+**Quick optimize** turns on everything except `desktop`, and asks about `desktop` separately.
+
+Measured on one CardputerZero, with Claude Code open:
+
+| | Before | After |
+|---|---|---|
+| RAM usable by Linux | 352 MB | 446 MB |
+| RAM still free while Claude Code is open | about 79 MB | about 195 MB |
+
+Your numbers will differ with what else is running.
+
+## Claude Code
+
+The **Claude Code** menu installs Node.js 22 and a Claude Code build tuned for small memory:
+
+| | Stock build | This build |
+|---|---|---|
+| Memory at the start screen | 233 MB | about 145 MB |
+| Time for `claude --version` | 5.6 s | about 1.5 s |
+
+It also fixes the `JavaScript heap out of memory` crash in long sessions by raising Node's memory cap from about 256 MB to 640 MB (the excess goes to swap).
+
+To sign in after installing:
+
+1. Type `claude`. The first start takes 10 to 20 seconds.
+2. Type `/login` and press Enter.
+3. Open the link it shows in a browser on your phone or computer, sign in, and paste the code back.
+
+Tips for a small device: use `/compact` or `/clear` when a conversation gets long, and avoid opening very large files.
+
+Claude Code is a product of Anthropic. The build offered here is an unofficial community build; your use of it is subject to Anthropic's terms. Only the 64-bit ARM build is published.
+
+## Command line
+
+Everything in the menu is also available as a command, for scripts:
+
+```bash
+sudo ./cardputer-optimize.sh status
+sudo ./cardputer-optimize.sh list
+sudo ./cardputer-optimize.sh apply recommended     # everything except desktop
+sudo ./cardputer-optimize.sh apply all
+sudo ./cardputer-optimize.sh apply gpu wifi
+sudo ./cardputer-optimize.sh undo usb
+sudo ./cardputer-optimize.sh undo all
+sudo ./cardputer-optimize.sh backup
+sudo ./cardputer-optimize.sh install-claude        # or: install-claude /path/or/url.tar.gz
+sudo ./cardputer-optimize.sh measure-claude
+```
+
+Set `CARDPUTER_LANG` to `en`, `vi`, `zh`, `ko` or `ja` to choose the language for one run, for example `sudo CARDPUTER_LANG=ja ./cardputer-optimize.sh status`.
+
+## Translations
+
+English text is built into `cardputer-optimize.sh`. Each other language is one file in [lang/](lang/), for example `lang/ja.sh`, holding lines like:
+
+```bash
+TR[main.1]='端末の状態を見る'
+```
+
+Any line missing from a translation falls back to English. To add a language, copy `lang/vi.sh` to `lang/<code>.sh`, translate the text between the quotes, and add the code to `LANGS` near the top of the script. Keep `%s` and `\n` as they are.
+
+The Chinese, Korean and Japanese texts were written without a native-speaker review; corrections are welcome.
+
+## Safety and undo
+
+- The toolkit remembers the original value of everything it changes in `/var/lib/cardputer-optimize`, and saves a copy of the settings files before each change in `/var/lib/cardputer-optimize/backups`.
+- Files it creates are named `90-cardputer-optimize*`, so they are easy to find and remove by hand.
+- A log is kept in `/var/log/cardputer-optimize.log`.
+- If the device does not start after a change, put the SD card in a computer and edit `config.txt` on the boot partition: change `gpu_mem=32` back to `gpu_mem=128`. That is the only setting here that is read before Linux starts.
+
+## Tested on
+
+- M5 CardputerZero, Raspberry Pi Compute Module 0 Rev 1.0, Debian 13 (trixie) arm64, kernel 6.18.
+
+On any other device the toolkit warns first. Settings that do not exist on a system are shown as `n/a` and skipped.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| The menu looks broken or has odd characters | Use a terminal with UTF-8 and a font that has the language's characters, or switch the menu back to English with item 9 |
+| `whiptail: command not found` | `sudo apt install whiptail` |
+| Network cable not detected after plugging in | `sudo ./cardputer-optimize.sh undo usb` |
+| Sound feels late | `sudo ./cardputer-optimize.sh undo audio`, then restart |
+| I want the desktop back | `sudo ./cardputer-optimize.sh undo desktop`, then restart |
+| Claude Code says `Not logged in` | Start `claude`, then type `/login` |
