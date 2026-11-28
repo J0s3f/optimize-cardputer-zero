@@ -71,6 +71,8 @@ The screen driver on this device barely uses the graphics reservation, so most o
 
 **Quick optimize** turns on everything except `wifi` and `desktop`. It asks about `desktop` separately; `wifi` is only available from **Choose optimizations one by one**.
 
+Without the desktop there is no active login session, and the stock polkit rules only let an active session save new Wi-Fi networks (the launcher would show "Wi-Fi service unavailable"). So `desktop` also installs `/etc/polkit-1/rules.d/90-cardputer-optimize-wifi.rules`, which lets members of the `netdev` group scan, add and join Wi-Fi networks without one. Undo removes it.
+
 Why `wifi` is optional: measured on one device, Wi-Fi power saving left the usual SSH delay unchanged (about 10 ms) and only caused occasional spikes up to 120 ms. Turning it off cut the worst case to 31 ms, but saves no memory or CPU and uses more battery.
 
 Measured on one CardputerZero, with Claude Code open:

@@ -447,15 +447,38 @@ audio_undo() {
 }
 
 # --- desktop
+# Without the desktop there is no active local login session, and the stock
+# polkit rules only let an active session save Wi-Fi networks: the launcher
+# then shows "Wi-Fi service unavailable" for any network not already saved.
+# This rule gives netdev members the same rights without that session.
+desktop_polkit="/etc/polkit-1/rules.d/$TAG-wifi.rules"
 desktop_state() {
   case "$(systemctl get-default 2>/dev/null)" in
-    multi-user.target) echo on ;;
+    multi-user.target) if [ -f "$desktop_polkit" ]; then echo on; else echo off; fi ;;
     graphical.target)  echo off ;;
     *)                 echo na ;;
   esac
 }
 desktop_apply() {
   remember desktop.userconfig "$(systemctl is-enabled userconfig.service 2>/dev/null || true)"
+  mkdir -p "$(dirname "$desktop_polkit")"
+  cat > "$desktop_polkit" <<'EOF'
+// Written by cardputer-optimize.
+// Let the launcher add and join Wi-Fi networks without a desktop session.
+polkit.addRule(function(action, subject) {
+    var ids = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.settings.modify.own",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.enable-disable-wifi"
+    ];
+    if (ids.indexOf(action.id) >= 0 && subject.isInGroup("netdev")) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+  chmod 644 "$desktop_polkit"
   systemctl set-default multi-user.target >/dev/null 2>&1
   # Without a desktop, userconfig.service opens a "rename user" dialog on a
   # hidden console and waits forever: boot never finishes and typing on the
@@ -477,6 +500,7 @@ desktop_apply() {
 desktop_undo() {
   local uc
   systemctl set-default graphical.target >/dev/null 2>&1
+  rm -f "$desktop_polkit"
   uc="$(recall desktop.userconfig)"
   if [ -z "$uc" ] || [ "$uc" = enabled ]; then
     if unit_exists userconfig.service; then systemctl enable userconfig.service >/dev/null 2>&1 || true; fi

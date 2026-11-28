@@ -71,6 +71,8 @@ Driver màn hình của máy gần như không dùng phần giữ cho đồ ho�
 
 **Tối ưu nhanh** bật tất cả trừ `wifi` và `desktop`. Nó hỏi riêng về `desktop`; còn `wifi` chỉ bật được trong **Chọn từng tối ưu**.
 
+Khi tắt desktop thì không còn phiên đăng nhập active, mà rule polkit mặc định chỉ cho phiên active lưu wifi mới (launcher sẽ báo "Wi-Fi service unavailable"). Vì vậy `desktop` cài thêm `/etc/polkit-1/rules.d/90-cardputer-optimize-wifi.rules`, cho thành viên nhóm `netdev` quét, thêm và kết nối wifi mà không cần phiên đó. Undo sẽ xoá file này.
+
 Vì sao `wifi` là tuỳ chọn: đo trên một máy, tiết kiệm điện Wi-Fi không làm tăng độ trễ SSH thường ngày (vẫn khoảng 10 ms), chỉ thỉnh thoảng gây một lần trễ tới 120 ms. Tắt nó đi thì lần chậm nhất còn 31 ms, nhưng không tiết kiệm RAM hay CPU và tốn pin hơn.
 
 Số đo trên một máy CardputerZero, khi đang mở Claude Code:
