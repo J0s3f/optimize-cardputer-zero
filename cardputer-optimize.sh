@@ -8,7 +8,7 @@
 #
 # Every change is recorded under /var/lib/cardputer-optimize and can be undone.
 # Translations live in lang/<code>.sh; English is built in below.
-VERSION="1.2.1"
+VERSION="1.3.0"
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -43,7 +43,7 @@ EN[lang.name]='English'
 EN[menu.language]='Language'
 
 EN[title.gpu]='Give unused graphics memory back (+94 MB RAM)'
-EN[title.swap]='Bigger compressed swap, with overflow to the SD card'
+EN[title.swap]='Smarter swap: zswap, with overflow to the SD card'
 EN[title.wifi]='Turn off Wi-Fi power saving (optional, costs battery)'
 EN[title.services]='Stop background services nobody uses'
 EN[title.usb]='Let the idle USB network adapter sleep'
@@ -51,14 +51,14 @@ EN[title.audio]='Larger audio buffer (less background CPU)'
 EN[title.desktop]='Turn off the Raspberry Pi desktop (+150 MB RAM)'
 
 EN[short.gpu]='Free unused GPU memory (+94MB)'
-EN[short.swap]='Bigger swap (zram + SD card)'
+EN[short.swap]='Swap: zswap + SD card'
 EN[short.wifi]='Wi-Fi power saving off'
 EN[short.services]='Stop unused services'
 EN[short.usb]='Let idle USB network sleep'
 EN[short.audio]='Bigger audio buffer'
 EN[short.desktop]='Desktop off (+150MB)'
 EN[desc.gpu]='The system reserves 128 MB of the 512 MB for the graphics chip, but the screen driver on this device barely uses it. This lowers it to 32 MB so programs get the rest.\n\nTrade-off: none seen. Screen, launcher and camera kept working.\nNeeds a reboot.'
-EN[desc.swap]='When memory runs out the system squeezes idle data into compressed memory (zram). This doubles that space and lets it spill onto the SD card sooner, so big programs slow down instead of crashing.\n\nTrade-off: a little more wear on the SD card.\nNeeds a reboot.'
+EN[desc.swap]='When memory runs out, zswap squeezes idle data into compressed memory. When that fills up, it moves the data idle the longest to a 1 GB swap file on the SD card, so what you are using stays fast. Big programs slow down instead of crashing.\n\nThis replaces the stock zram swap, which sends new data straight to the card once it is full. It starts 30 s after boot, so a problem can never stop the device from starting. To skip it, put a file named no-zswap on the SD card boot partition.\n\nTrade-off: more SD card writes while memory is tight. Needs 3 GB free.\nNeeds a reboot.'
 EN[desc.wifi]='Wi-Fi naps between packets to save battery. Over SSH this now and then delays a key press by about 100 ms. This keeps Wi-Fi awake.\n\nIt saves no memory or CPU. Measured on one device: the usual delay stayed about 10 ms, the worst delay went from 120 ms to 31 ms.\n\nTrade-off: more battery use. Not part of Quick optimize.\nWorks immediately.'
 EN[desc.services]='Stops the network file sharing helpers (rpcbind, nfs-blkmap) and the graphical software updater (packagekit, about 40 MB at boot).\n\nTrade-off: NFS shares and the desktop software store stop working. apt still works.\nWorks immediately.'
 EN[desc.usb]='The USB network adapter stays awake even with no cable, which interrupts the processor about 8000 times a second. This lets it sleep while idle.\n\nTrade-off: other USB devices are not affected. If a network cable is not detected after plugging it in, undo this.\nWorks immediately.'
@@ -140,7 +140,7 @@ EN[main.6]='Undo all optimizations'
 EN[main.7]='Back up current settings'
 EN[main.8]='Restart the device'
 
-EN[quick.confirm]='Quick optimize turns on the recommended settings:\n\n - give unused graphics memory back\n - bigger compressed swap\n - stop unused background services\n - let the idle USB network adapter sleep\n - larger audio buffer\n\nEverything can be undone later from this menu.\n\nContinue?'
+EN[quick.confirm]='Quick optimize turns on the recommended settings:\n\n - give unused graphics memory back\n - smarter compressed swap (zswap)\n - stop unused background services\n - let the idle USB network adapter sleep\n - larger audio buffer\n\nEverything can be undone later from this menu.\n\nContinue?'
 EN[quick.optional]='One more, optional:'
 EN[quick.desktop_q]='Turn the desktop off too?'
 EN[choose.help]='Space = tick or untick, Enter = confirm.\nTicked items are turned on, unticked items are undone.'
@@ -296,37 +296,146 @@ gpu_undo() {
 }
 
 # --- swap
+# zswap instead of the stock zram. zram never moves anything to the SD card on
+# its own, so once it is full every newly swapped page goes to the card and
+# the device stalls on data it is using. zswap keeps recent pages compressed
+# in RAM and writes the longest-idle ones to a swap file.
+#
+# Nothing here touches early boot: rpi-swap is told to set up no swap at all,
+# and a timer turns on zswap and the swap file 30 s after boot. Switching
+# rpi-swap's own swap file type at boot once left a device in a reboot loop
+# (it died inside rpi-resize-swap-file, with the 1 min watchdog armed). If
+# this ever fails the device still boots, only without swap.
+# /boot/firmware/no-zswap skips it.
+ZSWAP_BIN=/usr/local/sbin/cardputer-zswap
+ZSWAP_UNIT=/etc/systemd/system/cardputer-zswap
+ZSWAP_FILE="$STATE_DIR/swapfile"
+ZSWAP_MB=1024
+ZSWAP_CLEANUP="/etc/tmpfiles.d/$TAG-swapfile.conf"
+swap_active() { awk -v f="$1" '$1 == f { found = 1 } END { exit !found }' /proc/swaps; }
 swap_state() {
-  [ -f /etc/rpi/swap.conf ] || { echo na; return; }
-  if [ -f "/etc/rpi/swap.conf.d/$TAG.conf" ]; then echo on; else echo off; fi
+  local c="/etc/rpi/swap.conf.d/$TAG.conf"
+  [ -f /etc/rpi/swap.conf ] && [ -d /sys/module/zswap ] || { echo na; return; }
+  [ -f "$c" ] || { echo off; return; }
+  # "old": the zram setup of earlier versions, or a half-written one.
+  # Applying upgrades it, undoing removes it.
+  if grep -q '^Mechanism=none' "$c" && [ -x "$ZSWAP_BIN" ] && \
+     systemctl is-enabled -q cardputer-zswap.timer 2>/dev/null; then echo on; else echo old; fi
 }
 swap_apply() {
   mkdir -p /etc/rpi/swap.conf.d
+  cat > "$ZSWAP_BIN" <<EOF
+#!/bin/sh
+# Written by cardputer-optimize. Started by cardputer-zswap.timer once the
+# system is up, never during early boot: if anything here fails the device
+# still starts, only without swap.
+F=$ZSWAP_FILE
+MB=$ZSWAP_MB
+Z=/sys/module/zswap/parameters
+
+# zswap in front of zram would compress every page twice. zram is only there
+# until the first reboot after turning this on.
+if awk '\$1 ~ /^\/dev\/zram/ { found = 1 } END { exit !found }' /proc/swaps; then
+    echo N > \$Z/enabled 2>/dev/null
+    echo "zram swap is still on: zswap stays off until the next reboot"
+else
+    echo zstd > \$Z/compressor 2>/dev/null || echo lz4 > \$Z/compressor 2>/dev/null
+    # also write cold pages to the card before the pool is full
+    echo Y > \$Z/shrinker_enabled 2>/dev/null
+    echo Y > \$Z/enabled
+fi
+
+awk -v f="\$F" '\$1 == f { found = 1 } END { exit !found }' /proc/swaps && exit 0
+if [ ! -f "\$F" ] || [ "\$(stat -c %s "\$F")" -ne \$((MB * 1024 * 1024)) ]; then
+    mkdir -p "\${F%/*}"
+    free_mb=\$(df --output=avail -m "\${F%/*}" | tail -1)
+    if [ "\$free_mb" -lt \$((MB * 3)) ]; then
+        echo "less than \$((MB * 3)) MB free on the card: no swap file"
+        exit 0
+    fi
+    rm -f "\$F"
+    (umask 077; fallocate -l \${MB}M "\$F") || { rm -f "\$F"; exit 0; }
+    mkswap "\$F" >/dev/null || exit 0
+fi
+swapon -p 10 "\$F" 2>/dev/null || { mkswap "\$F" >/dev/null && swapon -p 10 "\$F"; } || true
+exit 0
+EOF
+  chmod 755 "$ZSWAP_BIN"
+  cat > "$ZSWAP_UNIT.service" <<EOF
+# Written by cardputer-optimize.
+[Unit]
+Description=Turn on zswap and the swap file (after boot)
+ConditionPathExists=!/boot/firmware/no-zswap
+
+[Service]
+Type=oneshot
+ExecStart=$ZSWAP_BIN
+TimeoutStartSec=120
+EOF
+  cat > "$ZSWAP_UNIT.timer" <<'EOF'
+# Written by cardputer-optimize.
+[Unit]
+Description=Turn on zswap and the swap file 30 s after boot
+
+[Timer]
+OnBootSec=30s
+
+[Install]
+WantedBy=timers.target
+EOF
+  rm -f "$ZSWAP_CLEANUP"
+  # an earlier hand-made zswap setup (zswap-setup.timer) does the same job
+  if [ -f /etc/systemd/system/zswap-setup.timer ]; then
+    systemctl disable --now zswap-setup.timer >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/zswap-setup.timer /etc/systemd/system/zswap-setup.service \
+          /usr/local/sbin/zswap-setup /etc/rpi/swap.conf.d/95-zswap.conf
+  fi
+  systemctl daemon-reload
+  systemctl enable cardputer-zswap.timer >/dev/null 2>&1 || return 1
+  # Last, so a failure above leaves the stock swap in place for the next boot
   cat > "/etc/rpi/swap.conf.d/$TAG.conf" <<'EOF'
 # Written by cardputer-optimize.
+# No swap from rpi-swap: cardputer-zswap.timer sets up zswap after boot.
 [Main]
-Mechanism=zram+file
-
-[File]
-FixedSizeMiB=1024
-
-[Zram]
-RamMultiplier=2
-WritebackTrigger=timer
-WritebackInitialDelay=10min
-WritebackPeriodicInterval=30min
+Mechanism=none
 EOF
   remember swappiness.orig "$(cat /proc/sys/vm/swappiness)"
   printf '# Written by cardputer-optimize.\nvm.swappiness = 100\n' > "/etc/sysctl.d/$TAG.conf"
   sysctl -q -p "/etc/sysctl.d/$TAG.conf" 2>/dev/null || /sbin/sysctl -q -p "/etc/sysctl.d/$TAG.conf"
-  need_reboot
+  # Start now: adds the swap file, and turns zswap on unless zram is running
+  systemctl start cardputer-zswap.service >/dev/null 2>&1 || true
+  if swap_active "$ZSWAP_FILE" && swap_active /var/lib/zswap/swapfile; then
+    swapoff /var/lib/zswap/swapfile 2>/dev/null && rm -f /var/lib/zswap/swapfile
+    rmdir /var/lib/zswap 2>/dev/null || true
+  elif [ -f /var/lib/zswap/swapfile ] && ! swap_active /var/lib/zswap/swapfile; then
+    rm -f /var/lib/zswap/swapfile; rmdir /var/lib/zswap 2>/dev/null || true
+  fi
+  if awk '$1 ~ /^\/dev\/zram/ { f = 1 } END { exit !f }' /proc/swaps; then need_reboot; fi
 }
 swap_undo() {
-  local orig
-  rm -f "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf"
+  local orig used avail
+  systemctl disable --now cardputer-zswap.timer >/dev/null 2>&1 || true
+  rm -f "$ZSWAP_UNIT.timer" "$ZSWAP_UNIT.service" "$ZSWAP_BIN" \
+        "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf"
+  systemctl daemon-reload
+  # pages already in the pool stay readable; new ones go straight to the file
+  echo N > /sys/module/zswap/parameters/enabled 2>/dev/null || true
   orig="$(recall swappiness.orig)"
   echo "${orig:-60}" > /proc/sys/vm/swappiness
   forget swappiness.orig
+  if swap_active "$ZSWAP_FILE"; then
+    # Taking the file away pulls its pages back into RAM: only when they fit
+    used="$(awk -v f="$ZSWAP_FILE" '$1 == f { print $4 }' /proc/swaps)"
+    avail="$(awk '$1 == "MemAvailable:" { print $2 }' /proc/meminfo)"
+    if [ $((used + 65536)) -lt "$avail" ] && swapoff "$ZSWAP_FILE" 2>/dev/null; then
+      rm -f "$ZSWAP_FILE"
+    else
+      # still in use: delete it during the next boot, before anything can use it
+      printf '# Written by cardputer-optimize.\nr %s\n' "$ZSWAP_FILE" > "$ZSWAP_CLEANUP"
+    fi
+  else
+    rm -f "$ZSWAP_FILE"
+  fi
   need_reboot
 }
 
@@ -600,6 +709,7 @@ status_text() {
     case "$st" in
       on)  mark="[ ON  ]" ;;
       off) mark="[ off ]" ;;
+      old) mark="[ old ]" ;;
       *)   mark="[ n/a ]" ;;
     esac
     say " $mark $(tweak_label "$id")"
@@ -618,7 +728,8 @@ do_backup() {
   mkdir -p "$dest"
   for f in "$(boot_cfg || true)" /boot/firmware/cmdline.txt /etc/rpi/swap.conf \
            "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf" "$wifi_file" \
-           "$usb_rule" "$(audio_file)" /etc/lightdm/lightdm.conf /etc/fstab "$CLAUDE_BIN"; do
+           "$usb_rule" "$(audio_file)" /etc/lightdm/lightdm.conf /etc/fstab "$CLAUDE_BIN" \
+           "$ZSWAP_BIN" "$ZSWAP_UNIT.timer"; do
     if [ -n "$f" ] && [ -f "$f" ]; then
       name="$(printf '%s' "$f" | sed 's|^/||; s|/|__|g')"
       cp "$f" "$dest/$name"
@@ -1016,7 +1127,7 @@ ui_choose() {
     st="$("${id}_state")"
     [ "$st" = na ] && continue
     if printf '%s\n' "$sel" | grep -qx "$id"; then
-      [ "$st" = off ] && changes="$changes +$id"
+      [ "$st" != on ] && changes="$changes +$id"
     else
       [ "$st" = on ] && changes="$changes -$id"
     fi

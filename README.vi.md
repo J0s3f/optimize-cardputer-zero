@@ -62,7 +62,7 @@ Driver màn hình của máy gần như không dùng phần giữ cho đồ ho�
 | Id | Làm gì | Được gì | Đánh đổi | Cần khởi động lại |
 |---|---|---|---|---|
 | `gpu` | Hạ phần giữ cho đồ hoạ từ 128 MB xuống 32 MB | +94 MB RAM | Chưa thấy; màn hình, launcher, camera vẫn chạy | có |
-| `swap` | Tăng gấp đôi swap nén (zram) và cho tràn ra thẻ SD sớm hơn | Chương trình lớn chạy chậm đi chứ không bị tắt | Thẻ SD mòn nhanh hơn một chút | có |
+| `swap` | Thay swap zram mặc định bằng zswap: bộ nhớ nén tự chuyển dữ liệu lâu không dùng nhất ra file swap 1 GB trên thẻ SD | Chương trình lớn chạy chậm đi chứ không bị tắt; dữ liệu đang dùng vẫn nằm trong bộ nhớ nén nhanh | Ghi thẻ SD nhiều hơn khi RAM căng; cần trống 3 GB | có |
 | `wifi` (tuỳ chọn) | Tắt tiết kiệm điện Wi-Fi | Không tiết kiệm RAM hay CPU. Khi dùng SSH, bỏ được những lần phím bấm thỉnh thoảng trễ khoảng 100 ms | Tốn pin hơn | không |
 | `services` | Tắt `rpcbind`, `nfs-blkmap`, `packagekit` | Khoảng 40 MB lúc khởi động | Không dùng được NFS và cửa hàng phần mềm trên desktop (`apt` vẫn dùng được) | không |
 | `usb` | Cho card mạng USB ngủ khi rảnh | Ngắt USB từ khoảng 8000 lần/giây về 0 | Nếu cắm dây mạng mà không nhận thì hoàn tác mục này | không |
@@ -72,6 +72,10 @@ Driver màn hình của máy gần như không dùng phần giữ cho đồ ho�
 **Tối ưu nhanh** bật tất cả trừ `wifi` và `desktop`. Nó hỏi riêng về `desktop`; còn `wifi` chỉ bật được trong **Chọn từng tối ưu**.
 
 Khi tắt desktop thì không còn phiên đăng nhập active, mà rule polkit mặc định chỉ cho phiên active lưu wifi mới (launcher sẽ báo "Wi-Fi service unavailable"). Vì vậy `desktop` cài thêm `/etc/polkit-1/rules.d/90-cardputer-optimize-wifi.rules`, cho thành viên nhóm `netdev` quét, thêm và kết nối wifi mà không cần phiên đó. Undo sẽ xoá file này.
+
+Vì sao dùng zswap thay zram: zram chỉ là bộ nhớ nén. Khi đầy, mọi trang mới bị swap đi thẳng ra thẻ SD, nên máy khựng trên chính dữ liệu đang dùng; còn cấu hình mặc định chỉ chuyển dữ liệu rảnh trong zram ra thẻ theo lịch. zswap giữ trang mới trong RAM ở dạng nén (zstd, đo được khoảng 3:1) và ghi những trang lâu không dùng nhất ra file swap, nên thứ ra thẻ là thứ ít cần lại nhất. Đo trên một máy sau 14 phút mở Claude Code: ghi ra thẻ 24 MB, đọc lại chỉ 32 KB. Chạy zswap chồng lên zram cũng không tốt hơn: mỗi trang bị nén hai lần mà cả hai lớp vẫn nằm trong RAM.
+
+`swap` không bao giờ đụng vào giai đoạn khởi động sớm. Nó bảo `rpi-swap` không tạo swap (`Mechanism=none`), rồi `cardputer-zswap.timer` bật zswap và `/var/lib/cardputer-optimize/swapfile` 30 giây sau khi khởi động. Nếu bước này lỗi máy vẫn lên bình thường, chỉ không có swap. Muốn bỏ qua, tạo một file rỗng tên `no-zswap` trong phân vùng boot của thẻ SD (đọc được từ máy tính nào cũng được). Undo sẽ đưa swap zram mặc định trở lại sau khi khởi động lại.
 
 Vì sao `wifi` là tuỳ chọn: đo trên một máy, tiết kiệm điện Wi-Fi không làm tăng độ trễ SSH thường ngày (vẫn khoảng 10 ms), chỉ thỉnh thoảng gây một lần trễ tới 120 ms. Tắt nó đi thì lần chậm nhất còn 31 ms, nhưng không tiết kiệm RAM hay CPU và tốn pin hơn.
 

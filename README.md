@@ -62,7 +62,7 @@ The screen driver on this device barely uses the graphics reservation, so most o
 | Id | What it does | You gain | Trade-off | Reboot |
 |---|---|---|---|---|
 | `gpu` | Lowers the graphics reservation from 128 MB to 32 MB | +94 MB RAM | None seen; screen, launcher and camera kept working | yes |
-| `swap` | Doubles compressed swap (zram) and lets it spill onto the SD card sooner | Big programs slow down instead of crashing | A little more SD card wear | yes |
+| `swap` | Replaces the stock zram swap with zswap: compressed memory that moves the longest-idle data to a 1 GB swap file on the SD card | Big programs slow down instead of crashing; data in use stays in fast compressed memory | More SD card writes while memory is tight; needs 3 GB free | yes |
 | `wifi` (optional) | Turns off Wi-Fi power saving | No memory or CPU saved. Over SSH, removes the occasional key press delayed by about 100 ms | More battery use | no |
 | `services` | Stops `rpcbind`, `nfs-blkmap`, `packagekit` | About 40 MB at boot | No NFS, no desktop software store (`apt` still works) | no |
 | `usb` | Lets the idle USB network adapter sleep | USB interrupts drop from about 8000/s to 0 | If a network cable is not detected after plugging in, undo this | no |
@@ -72,6 +72,10 @@ The screen driver on this device barely uses the graphics reservation, so most o
 **Quick optimize** turns on everything except `wifi` and `desktop`. It asks about `desktop` separately; `wifi` is only available from **Choose optimizations one by one**.
 
 Without the desktop there is no active login session, and the stock polkit rules only let an active session save new Wi-Fi networks (the launcher would show "Wi-Fi service unavailable"). So `desktop` also installs `/etc/polkit-1/rules.d/90-cardputer-optimize-wifi.rules`, which lets members of the `netdev` group scan, add and join Wi-Fi networks without one. Undo removes it.
+
+Why zswap instead of zram: zram is compressed memory only. Once it is full, every newly swapped page goes straight to the SD card, so the device stalls on data it is still using, and the stock setup only moves idle zram data to the card on a timer. zswap keeps recent pages compressed in RAM (zstd, about 3:1 measured) and writes the longest-idle ones to the swap file, so what goes to the card is what is least likely to be needed again. On one device after 14 minutes with Claude Code open: 24 MB written to the card, 32 KB ever read back. Running zswap on top of zram is no better: each page would be compressed twice and both layers still sit in RAM.
+
+`swap` never touches early boot. It tells `rpi-swap` to set up no swap (`Mechanism=none`), and `cardputer-zswap.timer` turns on zswap and `/var/lib/cardputer-optimize/swapfile` 30 seconds after boot. If that fails the device still boots, only without swap. To skip it, create an empty file named `no-zswap` on the SD card boot partition (readable from any computer). Undo brings back the stock zram swap after a reboot.
 
 Why `wifi` is optional: measured on one device, Wi-Fi power saving left the usual SSH delay unchanged (about 10 ms) and only caused occasional spikes up to 120 ms. Turning it off cut the worst case to 31 ms, but saves no memory or CPU and uses more battery.
 
