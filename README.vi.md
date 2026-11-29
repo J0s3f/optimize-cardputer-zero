@@ -1,6 +1,6 @@
 # Optimize Cardputer Zero
 
-Bộ công cụ dạng menu giúp giải phóng RAM và CPU chạy nền trên **M5 CardputerZero** (Raspberry Pi Compute Module 0, RAM 512 MB), và cài bản **Claude Code** tiết kiệm bộ nhớ cùng terminal **ZeroTerm**.
+Bộ công cụ dạng menu giúp giải phóng RAM và CPU chạy nền trên **M5 CardputerZero** (Raspberry Pi Compute Module 0, RAM 512 MB), và cài bản **Claude Code** tiết kiệm bộ nhớ cùng terminal **ZeroTerm** và trình duyệt **ZeroBrowser**.
 
 English: [README.md](README.md)
 
@@ -14,10 +14,11 @@ English: [README.md](README.md)
 │   4  Mỗi tối ưu làm gì?                                    │
 │   5  Claude Code                                           │
 │   6  Terminal ZeroTerm                                     │
-│   7  Hoàn tác mọi tối ưu                                   │
-│   8  Sao lưu thiết lập hiện tại                            │
-│   9  Khởi động lại máy                                     │
-│  10  Ngôn ngữ (Language)                                   │
+│   7  Trình duyệt ZeroBrowser                               │
+│   8  Hoàn tác mọi tối ưu                                   │
+│   9  Sao lưu thiết lập hiện tại                            │
+│  10  Khởi động lại máy                                     │
+│  11  Ngôn ngữ (Language)                                   │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -36,11 +37,12 @@ Sau đó:
 1. Chọn **Tối ưu nhanh (khuyên dùng)** và trả lời các câu hỏi.
 2. Chọn **Claude Code** rồi **Cài hoặc cập nhật Claude Code** nếu bạn muốn dùng.
 3. Chọn **Terminal ZeroTerm** rồi **Cài hoặc cập nhật ZeroTerm** nếu bạn muốn dùng.
-4. Chọn **Khởi động lại máy**.
+4. Chọn **Trình duyệt ZeroBrowser** rồi **Cài hoặc cập nhật ZeroBrowser** nếu bạn muốn dùng.
+5. Chọn **Khởi động lại máy**.
 
 Dùng phím mũi tên để di chuyển, Enter để chọn, phím cách để đánh dấu, Esc để quay lại.
 
-Menu mặc định là tiếng Anh. Chọn mục **10 Language** để chuyển sang Tiếng Việt (hoặc 简体中文, 한국어, 日本語); lựa chọn được ghi nhớ cho các lần sau.
+Menu mặc định là tiếng Anh. Chọn mục **11 Language** để chuyển sang Tiếng Việt (hoặc 简体中文, 한국어, 日本語); lựa chọn được ghi nhớ cho các lần sau.
 
 Mọi thay đổi đều hoàn tác được ngay trong menu bằng **Hoàn tác mọi tối ưu**.
 
@@ -117,6 +119,14 @@ Mục **Terminal ZeroTerm** trong menu cài bản mới nhất từ GitHub (file
 
 Launcher chỉ đọc danh sách app lúc khởi động, nên toolkit tự khởi động lại launcher sau khi cài hoặc gỡ. Nếu lúc đó ZeroTerm đang mở, toolkit để nguyên launcher, vì khởi động lại sẽ đóng ZeroTerm. Hãy thoát ZeroTerm rồi chạy `systemctl --user restart APPLaunch`, hoặc khởi động lại máy, để icon được cập nhật.
 
+## ZeroBrowser
+
+[ZeroBrowser](https://github.com/xnohat/zerobrowser) là trình duyệt web dùng bàn phím, làm riêng cho CardputerZero. Trang web được vẽ bằng nhân Chromium nên web hiện đại chạy được; bạn di chuyển con trỏ bằng phím hoặc click link bằng cách gõ vài chữ cái, và YouTube phát toàn màn hình có tiếng. Clipboard dùng chung với ZeroTerm.
+
+Mục **Trình duyệt ZeroBrowser** trong menu cài, cập nhật hoặc gỡ nó giống như ZeroTerm. Gói này kéo theo `chromium-headless-shell` và `ffmpeg`, nên lần cài đầu phải tải khá nhiều. Cài xong, mở **ZeroBrowser** từ launcher; bấm **?** để xem mọi phím, **M** để mở menu.
+
+RAM trên máy rất ít: hãy đóng Claude Code và các chương trình nặng khác trước khi lướt web. Gỡ ZeroBrowser vẫn giữ bookmark, lịch sử và đăng nhập trong thư mục home.
+
 ## Dòng lệnh
 
 Mọi thứ trong menu đều có lệnh tương ứng, dùng cho script:
@@ -134,6 +144,8 @@ sudo ./cardputer-optimize.sh install-claude        # hoặc: install-claude /đ�
 sudo ./cardputer-optimize.sh measure-claude
 sudo ./cardputer-optimize.sh install-zeroterm      # hoặc: install-zeroterm /đường/dẫn/hoặc/link.deb
 sudo ./cardputer-optimize.sh remove-zeroterm
+sudo ./cardputer-optimize.sh install-zerobrowser   # hoặc: install-zerobrowser /đường/dẫn/hoặc/link.deb
+sudo ./cardputer-optimize.sh remove-zerobrowser
 ```
 
 Đặt `CARDPUTER_LANG` là `en`, `vi`, `zh`, `ko` hoặc `ja` để chọn ngôn ngữ cho một lần chạy, ví dụ `sudo CARDPUTER_LANG=vi ./cardputer-optimize.sh status`.
@@ -165,13 +177,14 @@ Trên máy khác, bộ công cụ sẽ cảnh báo trước. Thiết lập nào 
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Menu vỡ chữ hoặc có ký tự lạ | Dùng terminal hỗ trợ UTF-8 và font có đủ ký tự của ngôn ngữ đó, hoặc chuyển menu về English ở mục 10 |
+| Menu vỡ chữ hoặc có ký tự lạ | Dùng terminal hỗ trợ UTF-8 và font có đủ ký tự của ngôn ngữ đó, hoặc chuyển menu về English ở mục 11 |
 | `whiptail: command not found` | `sudo apt install whiptail` |
 | Cắm dây mạng không nhận | `sudo ./cardputer-optimize.sh undo usb` |
 | Âm thanh bị trễ | `sudo ./cardputer-optimize.sh undo audio`, rồi khởi động lại |
 | Muốn có lại desktop | `sudo ./cardputer-optimize.sh undo desktop`, rồi khởi động lại |
 | Claude Code báo `Not logged in` | Chạy `claude` rồi gõ `/login` |
 | Cài xong không thấy icon ZeroTerm | Lúc cài ZeroTerm đang mở nên launcher chưa được khởi động lại. Thoát ZeroTerm rồi chạy `systemctl --user restart APPLaunch` |
+| Cài xong không thấy icon ZeroBrowser | Lúc cài ZeroTerm hoặc ZeroBrowser đang mở nên launcher chưa được khởi động lại. Thoát app đó rồi chạy `systemctl --user restart APPLaunch` |
 | `apt install` kết thúc bằng `Unit packagekit.service is masked` | Không sao: tối ưu `services` đã tắt PackageKit nên apt báo không gọi được nó. Việc cài đặt vẫn thành công. Muốn hết báo lỗi: `sudo ./cardputer-optimize.sh undo services` |
 
 ## Giấy phép

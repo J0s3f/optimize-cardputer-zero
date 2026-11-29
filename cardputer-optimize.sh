@@ -23,6 +23,7 @@ HEAP_MB=640
 RELEASE_URL="https://github.com/xnohat/optimize-cardputer-zero/releases/latest/download"
 CLAUDE_ASSET="claude-code-linux-arm64.tar.gz"
 ZT_REPO="xnohat/zeroterm"
+ZB_REPO="xnohat/zerobrowser"
 USB_LAN_VENDOR=0fe6
 USB_LAN_PRODUCT=9900
 
@@ -187,6 +188,26 @@ EN[zt.missing]='ZeroTerm is not installed.'
 EN[zt.launcher_restarted]='The launcher was restarted so its app list is up to date.'
 EN[zt.launcher_later]='ZeroTerm is open, so the launcher was not restarted (that would close it). Close ZeroTerm, then run: systemctl --user restart APPLaunch  (or restart the device).'
 EN[zt.open_hint]='Open it from the launcher: find the ZeroTerm icon and press Enter. Fn+H shows its help.'
+EN[main.zb]='ZeroBrowser web browser'
+EN[zb.title]='ZeroBrowser: %s'
+EN[zb.1]='Install or update ZeroBrowser'
+EN[zb.3]='Remove ZeroBrowser'
+EN[zb.4]='What is ZeroBrowser?'
+EN[zb.about]='ZeroBrowser is a keyboard web browser made for the CardputerZero. It uses the Chromium engine, so modern sites work, and plays YouTube full screen with sound.\n\n - Open it from the launcher: find the ZeroBrowser icon and press Enter.\n - F/X/Z/C: move the pointer.  Enter: click.  Tab: click links by letters.\n - O: type an address or search.  M: menu.  ?: all keys.  Q: quit.\n - It shares its clipboard with ZeroTerm.\n\nMemory is tight: close Claude Code and other big programs before browsing.\n\nMore: github.com/xnohat/zerobrowser'
+EN[zb.src_prompt]='Path or web link of a zerobrowser .deb package.\nOnly install packages from someone you trust.'
+EN[zb.remove_q]='Remove ZeroBrowser from this device?\n\nYour bookmarks, history and logins in your home folder are kept.'
+EN[zb.checking]='Checking the latest ZeroBrowser release...'
+EN[zb.no_asset]='The latest ZeroBrowser release has no package for this device.'
+EN[zb.arm64_only]='The published ZeroBrowser package is for 64-bit ARM only.'
+EN[zb.up_to_date]='ZeroBrowser %s is already the latest version.'
+EN[zb.not_deb]='That file is not a ZeroBrowser .deb package.'
+EN[zb.deps]='ZeroBrowser also needs the Chromium engine and ffmpeg. If they are missing, this is a big download and can take several minutes.'
+EN[zb.install_fail]='ZeroBrowser did not install. See the messages above.'
+EN[zb.installed]='ZeroBrowser %s installed.'
+EN[zb.removed]='ZeroBrowser removed. Bookmarks, history and logins in your home folder were kept.'
+EN[zb.missing]='ZeroBrowser is not installed.'
+EN[zb.launcher_later]='ZeroBrowser is open, so the launcher was not restarted (that would close it). Close ZeroBrowser, then run: systemctl --user restart APPLaunch  (or restart the device).'
+EN[zb.open_hint]='Open it from the launcher: find the ZeroBrowser icon and press Enter. ? shows all keys.'
 EN[cm.signin]='1. Leave this menu and type:  claude\n2. The first start takes 10 to 20 seconds. Pick a colour theme with Enter.\n3. Type  /login  and press Enter.\n4. A web link appears. Open it in a browser on your phone or computer and sign in to your Claude account.\n5. Copy the code the website shows and paste it back into the terminal.\n\nIf you have an API key instead, run this before starting:\n  export ANTHROPIC_API_KEY=sk-ant-...'
 
 # ---------------------------------------------------------------- helpers ---
@@ -761,8 +782,10 @@ status_text() {
   row "$(t st.startup)" "$boot"
   if [ -n "$nb" ]; then row "Node.js" "$("$nb" -v 2>/dev/null)"; else row "Node.js" "$(t st.not_installed)"; fi
   row "Claude Code" "${cv:-$(t st.not_installed)}"
-  zv="$(zeroterm_version)"
+  zv="$(deb_version zeroterm)"
   row "ZeroTerm" "${zv:-$(t st.not_installed)}"
+  zv="$(deb_version zerobrowser)"
+  row "ZeroBrowser" "${zv:-$(t st.not_installed)}"
   say "$(t st.opts)"
   for id in $TWEAKS; do
     st="$("${id}_state")"
@@ -948,60 +971,72 @@ measure_claude() {
   say "$(t cl.real_session)"
 }
 
-# --------------------------------------------------------------- ZeroTerm ---
+# ---------------------------------------------------- ZeroTerm, ZeroBrowser ---
+# Both are .deb packages published as GitHub releases. Each app has a text key
+# prefix: zt (zeroterm) and zb (zerobrowser). Text that is the same for both
+# lives under zt.
 
-# "0.1.0" when installed, empty otherwise
-zeroterm_version() {
+app_pkg()  { case "$1" in zt) echo zeroterm ;; zb) echo zerobrowser ;; esac; }
+app_repo() { case "$1" in zt) echo "$ZT_REPO" ;; zb) echo "$ZB_REPO" ;; esac; }
+
+# deb_version PKG: "0.1.0" when installed, empty otherwise
+deb_version() {
   local s
-  s="$(dpkg-query -W -f='${db:Status-Status} ${Version}' zeroterm 2>/dev/null || true)"
+  s="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$1" 2>/dev/null || true)"
   case "$s" in installed\ *) echo "${s#installed }" ;; esac
 }
 
-# The launcher reads its app list only at start. ZeroTerm runs under the
-# launcher, so restarting the launcher closes any open ZeroTerm window, and
-# this script with it when it was started from there.
+# The launcher reads its app list only at start. ZeroTerm and ZeroBrowser run
+# under the launcher, so restarting it closes them, and this script with them
+# when it was started from ZeroTerm.
 refresh_launcher() {
+  local p
   as_user systemctl --user cat APPLaunch.service >/dev/null 2>&1 || return 0
-  if pgrep -x zeroterm >/dev/null 2>&1; then
-    say "$(t zt.launcher_later)"
-  else
-    as_user systemctl --user restart APPLaunch.service >/dev/null 2>&1 || true
-    say "$(t zt.launcher_restarted)"
-  fi
+  for p in zt zb; do
+    if pgrep -x "$(app_pkg "$p")" >/dev/null 2>&1; then
+      say "$(t "$p.launcher_later")"
+      return 0
+    fi
+  done
+  as_user systemctl --user restart APPLaunch.service >/dev/null 2>&1 || true
+  say "$(t zt.launcher_restarted)"
 }
 
-# Prints "version url sha256" for the arm64 .deb of the latest release.
-zt_latest() {
-  curl -fsSL "https://api.github.com/repos/$ZT_REPO/releases/latest" 2>/dev/null | python3 -I -c '
+# gh_latest_deb REPO PKG: prints "version url sha256" for the arm64 .deb of the
+# latest release.
+gh_latest_deb() {
+  curl -fsSL "https://api.github.com/repos/$1/releases/latest" 2>/dev/null | python3 -I -c '
 import json, sys
+pkg = sys.argv[1]
 r = json.load(sys.stdin)
 for a in r.get("assets", []):
-    if a["name"].startswith("zeroterm_") and a["name"].endswith("_arm64.deb"):
+    if a["name"].startswith(pkg + "_") and a["name"].endswith("_arm64.deb"):
         d = (a.get("digest") or "")
         print(r["tag_name"].lstrip("v"), a["browser_download_url"], d[7:] if d.startswith("sha256:") else "-")
         break
-' 2>/dev/null
+' "$2" 2>/dev/null
 }
 
-# install_zeroterm [deb path or URL]; with no argument, the latest GitHub release.
-install_zeroterm() {
-  local src="${1:-}" tmp deb info ver url want cur
+# install_app zt|zb [deb path or URL]; with no source, the latest GitHub release.
+install_app() {
+  local p="$1" src="${2:-}" pkg repo tmp deb info ver url want cur
+  pkg="$(app_pkg "$p")"; repo="$(app_repo "$p")"
   have apt-get || return 1
-  tmp="$(mktemp -d /var/tmp/cardputer-zt.XXXXXX)"
+  tmp="$(mktemp -d "/var/tmp/cardputer-$p.XXXXXX")"
   chmod 755 "$tmp"   # apt reads the file as its own unprivileged user
-  deb="$tmp/zeroterm.deb"
+  deb="$tmp/$pkg.deb"
   if [ -z "$src" ]; then
-    if [ "$(uname -m)" != aarch64 ]; then rm -rf "$tmp"; say "$(t zt.arm64_only)"; return 1; fi
-    say "$(t zt.checking)"
-    info="$(zt_latest)"
+    if [ "$(uname -m)" != aarch64 ]; then rm -rf "$tmp"; say "$(t "$p.arm64_only")"; return 1; fi
+    say "$(t "$p.checking")"
+    info="$(gh_latest_deb "$repo" "$pkg")"
     if [ -z "$info" ]; then
       rm -rf "$tmp"
-      if curl -fsS -o /dev/null "https://api.github.com/repos/$ZT_REPO" 2>/dev/null; then say "$(t zt.no_asset)"; else say "$(t zt.no_reach)"; fi
+      if curl -fsS -o /dev/null "https://api.github.com/repos/$repo" 2>/dev/null; then say "$(t "$p.no_asset")"; else say "$(t zt.no_reach)"; fi
       return 1
     fi
     read -r ver url want <<<"$info"
-    cur="$(zeroterm_version)"
-    if [ "$cur" = "$ver" ]; then rm -rf "$tmp"; say "$(t zt.up_to_date "$ver")"; return 0; fi
+    cur="$(deb_version "$pkg")"
+    if [ -n "$cur" ] && dpkg --compare-versions "$cur" ge "$ver"; then rm -rf "$tmp"; say "$(t "$p.up_to_date" "$cur")"; return 0; fi
     if [ "$want" = - ]; then rm -rf "$tmp"; say "$(t zt.no_digest)"; return 1; fi
     say "$(t dl.doing "$(basename "$url")")"
     if ! curl -fSL --progress-bar -o "$deb" "$url"; then rm -rf "$tmp"; say "$(t dl.failed_net)"; return 1; fi
@@ -1017,29 +1052,37 @@ install_zeroterm() {
     esac
   fi
   chmod 644 "$deb"
-  if [ "$(dpkg-deb -f "$deb" Package 2>/dev/null)" != zeroterm ]; then
-    rm -rf "$tmp"; say "$(t zt.not_deb)"; return 1
+  if [ "$(dpkg-deb -f "$deb" Package 2>/dev/null)" != "$pkg" ]; then
+    rm -rf "$tmp"; say "$(t "$p.not_deb")"; return 1
   fi
-  # apt pulls in libqrencode4 if it is missing. Its exit code can be spoiled
-  # by unrelated hooks, so check the package state instead.
+  # apt pulls in missing dependencies (libqrencode4; Chromium's engine and
+  # ffmpeg for zerobrowser). Its exit code can be spoiled by unrelated hooks,
+  # so check the package state instead. Stale package lists make dependency
+  # downloads fail, so refresh them once and try again.
+  [ "$p" = zb ] && say "$(t zb.deps)"
   apt-get install -y --allow-downgrades "$deb"
+  if [ "$(deb_version "$pkg")" != "$(dpkg-deb -f "$deb" Version)" ]; then
+    apt-get update && apt-get install -y --allow-downgrades "$deb"
+  fi
   rm -rf "$tmp"
-  ver="$(zeroterm_version)"
-  if [ -z "$ver" ]; then say "$(t zt.install_fail)"; return 1; fi
-  log "install zeroterm $ver"
+  ver="$(deb_version "$pkg")"
+  if [ -z "$ver" ]; then say "$(t "$p.install_fail")"; return 1; fi
+  log "install $pkg $ver"
   say ""
-  say "$(t zt.installed "$ver")"
+  say "$(t "$p.installed" "$ver")"
   refresh_launcher
-  say "$(t zt.open_hint)"
+  say "$(t "$p.open_hint")"
 }
 
-remove_zeroterm() {
-  if [ -z "$(zeroterm_version)" ]; then say "$(t zt.missing)"; return 0; fi
-  apt-get remove -y zeroterm
-  if [ -n "$(zeroterm_version)" ]; then return 1; fi
-  log "remove zeroterm"
+remove_app() {
+  local p="$1" pkg
+  pkg="$(app_pkg "$p")"
+  if [ -z "$(deb_version "$pkg")" ]; then say "$(t "$p.missing")"; return 0; fi
+  apt-get remove -y "$pkg"
+  if [ -n "$(deb_version "$pkg")" ]; then return 1; fi
+  log "remove $pkg"
   say ""
-  say "$(t zt.removed)"
+  say "$(t "$p.removed")"
   refresh_launcher
 }
 
@@ -1255,18 +1298,19 @@ ui_claude() {
   done
 }
 
-ui_zeroterm() {
-  local c src zv
+# ui_app zt|zb: install, update or remove ZeroTerm or ZeroBrowser
+ui_app() {
+  local p="$1" c src v
   while true; do
-    zv="$(zeroterm_version)"
-    c="$(ui_menu "$(t zt.title "${zv:-$(t st.not_installed)}")" \
-      1 "$(t zt.1)" 2 "$(t zt.2)" 3 "$(t zt.3)" 4 "$(t zt.4)")" || return 0
+    v="$(deb_version "$(app_pkg "$p")")"
+    c="$(ui_menu "$(t "$p.title" "${v:-$(t st.not_installed)}")" \
+      1 "$(t "$p.1")" 2 "$(t zt.2)" 3 "$(t "$p.3")" 4 "$(t "$p.4")")" || return 0
     case "$c" in
-      1) ui_run install_zeroterm ;;
-      2) src="$(ui_input "$(t zt.src_prompt)")" || continue
-         [ -n "$src" ] && ui_run install_zeroterm "$src" ;;
-      3) ui_yesno "$(t zt.remove_q)" && ui_run remove_zeroterm ;;
-      4) ui_msg "$(t zt.about)" ;;
+      1) ui_run install_app "$p" ;;
+      2) src="$(ui_input "$(t "$p.src_prompt")")" || continue
+         [ -n "$src" ] && ui_run install_app "$p" "$src" ;;
+      3) ui_yesno "$(t "$p.remove_q")" && ui_run remove_app "$p" ;;
+      4) ui_msg "$(t "$p.about")" ;;
     esac
   done
 }
@@ -1297,18 +1341,20 @@ $(t main.reboot_needed)"
     [ "$UI_LANG" = en ] || lang_item="$lang_item (Language)"
     c="$(MENU_CANCEL="$(t btn.exit)" ui_menu "$text" \
       1 "$(t main.1)" 2 "$(t main.2)" 3 "$(t main.3)" 4 "$(t main.4)" 5 "$(t main.5)" \
-      6 "$(t main.zt)" 7 "$(t main.6)" 8 "$(t main.7)" 9 "$(t main.8)" 10 "$lang_item")" || break
+      6 "$(t main.zt)" 7 "$(t main.zb)" 8 "$(t main.6)" 9 "$(t main.7)" 10 "$(t main.8)" \
+      11 "$lang_item")" || break
     case "$c" in
       1)  ui_status ;;
       2)  ui_quick ;;
       3)  ui_choose ;;
       4)  ui_explain ;;
       5)  ui_claude ;;
-      6)  ui_zeroterm ;;
-      7)  ui_undo_all ;;
-      8)  ui_backup ;;
-      9)  ui_reboot ;;
-      10) ui_language ;;
+      6)  ui_app zt ;;
+      7)  ui_app zb ;;
+      8)  ui_undo_all ;;
+      9)  ui_backup ;;
+      10) ui_reboot ;;
+      11) ui_language ;;
     esac
   done
   clear
@@ -1340,6 +1386,10 @@ cardputer-optimize $VERSION
                                 install or update the ZeroTerm terminal (SRC = .deb path or URL;
                                 default: the latest release of github.com/$ZT_REPO)
   sudo $0 remove-zeroterm
+  sudo $0 install-zerobrowser [SRC]
+                                install or update the ZeroBrowser web browser (SRC = .deb path or URL;
+                                default: the latest release of github.com/$ZB_REPO)
+  sudo $0 remove-zerobrowser
 
 Ids: $TWEAKS
 Language: CARDPUTER_LANG=en|vi|zh|ko|ja (default en; the menu remembers its own choice)
@@ -1387,8 +1437,10 @@ main() {
     install-claude) install_claude "${1:-}" || rc=1 ;;
     remove-claude)  remove_claude || rc=1 ;;
     measure-claude) measure_claude || rc=1 ;;
-    install-zeroterm) install_zeroterm "${1:-}" || rc=1 ;;
-    remove-zeroterm)  remove_zeroterm || rc=1 ;;
+    install-zeroterm)    install_app zt "${1:-}" || rc=1 ;;
+    remove-zeroterm)     remove_app zt || rc=1 ;;
+    install-zerobrowser) install_app zb "${1:-}" || rc=1 ;;
+    remove-zerobrowser)  remove_app zb || rc=1 ;;
     *) usage; exit 2 ;;
   esac
   exit $rc
