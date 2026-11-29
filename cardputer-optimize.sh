@@ -312,6 +312,7 @@ ZSWAP_UNIT=/etc/systemd/system/cardputer-zswap
 ZSWAP_FILE="$STATE_DIR/swapfile"
 ZSWAP_MB=1024
 ZSWAP_CLEANUP="/etc/tmpfiles.d/$TAG-swapfile.conf"
+ZSWAP_OLD_CLEANUP="/etc/tmpfiles.d/$TAG-old-zswap.conf"
 swap_active() { awk -v f="$1" '$1 == f { found = 1 } END { exit !found }' /proc/swaps; }
 swap_state() {
   local c="/etc/rpi/swap.conf.d/$TAG.conf"
@@ -384,15 +385,36 @@ OnBootSec=30s
 WantedBy=timers.target
 EOF
   rm -f "$ZSWAP_CLEANUP"
+  systemctl daemon-reload
+  # The swap file must be running before rpi-swap is told to stop. If it
+  # cannot start (card too full, no-zswap file, ...) nothing else changes and
+  # the device keeps the swap it boots with now.
+  systemctl start cardputer-zswap.service >/dev/null 2>&1 || true
+  if ! swap_active "$ZSWAP_FILE" || ! systemctl enable cardputer-zswap.timer >/dev/null 2>&1; then
+    log "swap: the zswap swap file did not start, nothing changed (see: journalctl -u cardputer-zswap)"
+    swap_remove_units
+    swap_drop_file
+    return 1
+  fi
   # an earlier hand-made zswap setup (zswap-setup.timer) does the same job
   if [ -f /etc/systemd/system/zswap-setup.timer ]; then
     systemctl disable --now zswap-setup.timer >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/zswap-setup.timer /etc/systemd/system/zswap-setup.service \
           /usr/local/sbin/zswap-setup /etc/rpi/swap.conf.d/95-zswap.conf
+    systemctl daemon-reload
   fi
-  systemctl daemon-reload
-  systemctl enable cardputer-zswap.timer >/dev/null 2>&1 || return 1
-  # Last, so a failure above leaves the stock swap in place for the next boot
+  # Its swap file may hold hundreds of MB: rather than pull that through the
+  # card now, keep it until the reboot and delete it during that boot
+  if swap_active /var/lib/zswap/swapfile; then
+    printf '# Written by cardputer-optimize.\nr /var/lib/zswap/swapfile\n' > "$ZSWAP_OLD_CLEANUP"
+  else
+    rm -f /var/lib/zswap/swapfile "$ZSWAP_OLD_CLEANUP"
+    rmdir /var/lib/zswap 2>/dev/null || true
+  fi
+  # the stock swap file, unless zram still writes to it until the reboot
+  if ! grep -qsv '^none$' /sys/block/zram*/backing_dev && ! swap_active /var/swap; then
+    rm -f /var/swap
+  fi
   cat > "/etc/rpi/swap.conf.d/$TAG.conf" <<'EOF'
 # Written by cardputer-optimize.
 # No swap from rpi-swap: cardputer-zswap.timer sets up zswap after boot.
@@ -402,27 +424,18 @@ EOF
   remember swappiness.orig "$(cat /proc/sys/vm/swappiness)"
   printf '# Written by cardputer-optimize.\nvm.swappiness = 100\n' > "/etc/sysctl.d/$TAG.conf"
   sysctl -q -p "/etc/sysctl.d/$TAG.conf" 2>/dev/null || /sbin/sysctl -q -p "/etc/sysctl.d/$TAG.conf"
-  # Start now: adds the swap file, and turns zswap on unless zram is running
-  systemctl start cardputer-zswap.service >/dev/null 2>&1 || true
-  if swap_active "$ZSWAP_FILE" && swap_active /var/lib/zswap/swapfile; then
-    swapoff /var/lib/zswap/swapfile 2>/dev/null && rm -f /var/lib/zswap/swapfile
-    rmdir /var/lib/zswap 2>/dev/null || true
-  elif [ -f /var/lib/zswap/swapfile ] && ! swap_active /var/lib/zswap/swapfile; then
-    rm -f /var/lib/zswap/swapfile; rmdir /var/lib/zswap 2>/dev/null || true
-  fi
+  sync
+  # zram is still running: zswap turns on after the reboot
   if awk '$1 ~ /^\/dev\/zram/ { f = 1 } END { exit !f }' /proc/swaps; then need_reboot; fi
 }
-swap_undo() {
-  local orig used avail
+swap_remove_units() {
   systemctl disable --now cardputer-zswap.timer >/dev/null 2>&1 || true
-  rm -f "$ZSWAP_UNIT.timer" "$ZSWAP_UNIT.service" "$ZSWAP_BIN" \
-        "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf"
+  rm -f "$ZSWAP_UNIT.timer" "$ZSWAP_UNIT.service" "$ZSWAP_BIN"
   systemctl daemon-reload
-  # pages already in the pool stay readable; new ones go straight to the file
-  echo N > /sys/module/zswap/parameters/enabled 2>/dev/null || true
-  orig="$(recall swappiness.orig)"
-  echo "${orig:-60}" > /proc/sys/vm/swappiness
-  forget swappiness.orig
+}
+# after a failed apply: the file was only just turned on, so it is nearly empty
+swap_drop_file() {
+  local used avail
   if swap_active "$ZSWAP_FILE"; then
     # Taking the file away pulls its pages back into RAM: only when they fit
     used="$(awk -v f="$ZSWAP_FILE" '$1 == f { print $4 }' /proc/swaps)"
@@ -430,12 +443,47 @@ swap_undo() {
     if [ $((used + 65536)) -lt "$avail" ] && swapoff "$ZSWAP_FILE" 2>/dev/null; then
       rm -f "$ZSWAP_FILE"
     else
-      # still in use: delete it during the next boot, before anything can use it
       printf '# Written by cardputer-optimize.\nr %s\n' "$ZSWAP_FILE" > "$ZSWAP_CLEANUP"
     fi
   else
     rm -f "$ZSWAP_FILE"
   fi
+}
+# Stock rpi-swap sizes and formats its swap file (/var/swap) during early boot.
+# Do that work now, while the system is up, so the next boot finds the file
+# ready and only repeats what every normal boot does.
+swap_prepare_stock() {
+  local c="/etc/rpi/swap.conf.d/$TAG.conf" saved="$STATE_DIR/swap.conf.undo"
+  [ -x /usr/lib/rpi-swap/bin/rpi-resize-swap-file ] || return 0
+  # never resize a file a running zram or swap is using (version 1.2 setup)
+  if grep -qsv '^none$' /sys/block/zram*/backing_dev || swap_active /var/swap; then return 0; fi
+  if [ -f "$c" ]; then mv "$c" "$saved" || return 1; fi
+  if /usr/lib/rpi-swap/bin/rpi-resize-swap-file >/dev/null 2>&1; then
+    rm -f "$saved"; sync; return 0
+  fi
+  [ -f "$saved" ] && mv "$saved" "$c"
+  log "swap: could not prepare the stock swap file, zswap kept"
+  return 1
+}
+swap_undo() {
+  local orig
+  # if the stock swap cannot be prepared, keep zswap rather than risk the boot
+  swap_prepare_stock || return 1
+  swap_remove_units
+  rm -f "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf"
+  # pages already in the pool stay readable; new ones go straight to the file
+  echo N > /sys/module/zswap/parameters/enabled 2>/dev/null || true
+  orig="$(recall swappiness.orig)"
+  echo "${orig:-60}" > /proc/sys/vm/swappiness
+  forget swappiness.orig
+  # The stock swap only starts at the next boot: keep using the file until
+  # then, and delete it during that boot, before anything can use it
+  if swap_active "$ZSWAP_FILE"; then
+    printf '# Written by cardputer-optimize.\nr %s\n' "$ZSWAP_FILE" > "$ZSWAP_CLEANUP"
+  else
+    rm -f "$ZSWAP_FILE"
+  fi
+  sync
   need_reboot
 }
 
