@@ -58,7 +58,7 @@ EN[short.usb]='Let idle USB network sleep'
 EN[short.audio]='Bigger audio buffer'
 EN[short.desktop]='Desktop off (+150MB)'
 EN[desc.gpu]='The system reserves 128 MB of the 512 MB for the graphics chip, but the screen driver on this device barely uses it. This lowers it to 32 MB so programs get the rest.\n\nTrade-off: none seen. Screen, launcher and camera kept working.\nNeeds a reboot.'
-EN[desc.swap]='When memory runs out, zswap squeezes idle data into compressed memory. When that fills up, it moves the data idle the longest to a 1 GB swap file on the SD card, so what you are using stays fast. Big programs slow down instead of crashing.\n\nThis replaces the stock zram swap, which sends new data straight to the card once it is full. It starts 30 s after boot, so a problem can never stop the device from starting. To skip it, put a file named no-zswap on the SD card boot partition.\n\nTrade-off: more SD card writes while memory is tight. Needs 3 GB free.\nNeeds a reboot.'
+EN[desc.swap]='When memory runs out, zswap squeezes idle data into compressed memory. When that fills up, it moves the data idle the longest to a 1 GB swap file on the SD card, so what you are using stays fast. Big programs slow down instead of crashing.\n\nThis replaces the stock zram swap, which sends new data straight to the card once it is full. It starts 10 s after boot, so a problem can never stop the device from starting. To skip it, put a file named no-zswap on the SD card boot partition.\n\nTrade-off: more SD card writes while memory is tight. Needs 3 GB free.\nNeeds a reboot.'
 EN[desc.wifi]='Wi-Fi naps between packets to save battery. Over SSH this now and then delays a key press by about 100 ms. This keeps Wi-Fi awake.\n\nIt saves no memory or CPU. Measured on one device: the usual delay stayed about 10 ms, the worst delay went from 120 ms to 31 ms.\n\nTrade-off: more battery use. Not part of Quick optimize.\nWorks immediately.'
 EN[desc.services]='Stops the network file sharing helpers (rpcbind, nfs-blkmap) and the graphical software updater (packagekit, about 40 MB at boot).\n\nTrade-off: NFS shares and the desktop software store stop working. apt still works.\nWorks immediately.'
 EN[desc.usb]='The USB network adapter stays awake even with no cable, which interrupts the processor about 8000 times a second. This lets it sleep while idle.\n\nTrade-off: other USB devices are not affected. If a network cable is not detected after plugging it in, undo this.\nWorks immediately.'
@@ -302,7 +302,7 @@ gpu_undo() {
 # in RAM and writes the longest-idle ones to a swap file.
 #
 # Nothing here touches early boot: rpi-swap is told to set up no swap at all,
-# and a timer turns on zswap and the swap file 30 s after boot. Switching
+# and a timer turns on zswap and the swap file 10 s after boot. Switching
 # rpi-swap's own swap file type at boot once left a device in a reboot loop
 # (it died inside rpi-resize-swap-file, with the 1 min watchdog armed). If
 # this ever fails the device still boots, only without swap.
@@ -324,6 +324,8 @@ swap_state() {
      systemctl is-enabled -q cardputer-zswap.timer 2>/dev/null; then echo on; else echo old; fi
 }
 swap_apply() {
+  # a dropped SSH connection must not stop this half way
+  trap '' HUP INT TERM PIPE
   mkdir -p /etc/rpi/swap.conf.d
   cat > "$ZSWAP_BIN" <<EOF
 #!/bin/sh
@@ -376,10 +378,10 @@ EOF
   cat > "$ZSWAP_UNIT.timer" <<'EOF'
 # Written by cardputer-optimize.
 [Unit]
-Description=Turn on zswap and the swap file 30 s after boot
+Description=Turn on zswap and the swap file 10 s after boot
 
 [Timer]
-OnBootSec=30s
+OnBootSec=10s
 
 [Install]
 WantedBy=timers.target
@@ -394,8 +396,18 @@ EOF
     log "swap: the zswap swap file did not start, nothing changed (see: journalctl -u cardputer-zswap)"
     swap_remove_units
     swap_drop_file
+    trap - HUP INT TERM PIPE
     return 1
   fi
+  sync
+  # Before removing anything else, so that from here on every boot takes the
+  # no-swap-at-boot path
+  write_safely "/etc/rpi/swap.conf.d/$TAG.conf" <<'EOF'
+# Written by cardputer-optimize.
+# No swap from rpi-swap: cardputer-zswap.timer sets up zswap after boot.
+[Main]
+Mechanism=none
+EOF
   # an earlier hand-made zswap setup (zswap-setup.timer) does the same job
   if [ -f /etc/systemd/system/zswap-setup.timer ]; then
     systemctl disable --now zswap-setup.timer >/dev/null 2>&1 || true
@@ -415,18 +427,13 @@ EOF
   if ! grep -qsv '^none$' /sys/block/zram*/backing_dev && ! swap_active /var/swap; then
     rm -f /var/swap
   fi
-  cat > "/etc/rpi/swap.conf.d/$TAG.conf" <<'EOF'
-# Written by cardputer-optimize.
-# No swap from rpi-swap: cardputer-zswap.timer sets up zswap after boot.
-[Main]
-Mechanism=none
-EOF
   remember swappiness.orig "$(cat /proc/sys/vm/swappiness)"
   printf '# Written by cardputer-optimize.\nvm.swappiness = 100\n' > "/etc/sysctl.d/$TAG.conf"
   sysctl -q -p "/etc/sysctl.d/$TAG.conf" 2>/dev/null || /sbin/sysctl -q -p "/etc/sysctl.d/$TAG.conf"
   sync
   # zram is still running: zswap turns on after the reboot
   if awk '$1 ~ /^\/dev\/zram/ { f = 1 } END { exit !f }' /proc/swaps; then need_reboot; fi
+  trap - HUP INT TERM PIPE
 }
 swap_remove_units() {
   systemctl disable --now cardputer-zswap.timer >/dev/null 2>&1 || true
@@ -452,25 +459,29 @@ swap_drop_file() {
 # Stock rpi-swap sizes and formats its swap file (/var/swap) during early boot.
 # Do that work now, while the system is up, so the next boot finds the file
 # ready and only repeats what every normal boot does.
+# It only reads the [File] settings, which our drop-in does not set, so it can
+# run while zswap is still the active setup.
 swap_prepare_stock() {
-  local c="/etc/rpi/swap.conf.d/$TAG.conf" saved="$STATE_DIR/swap.conf.undo"
   [ -x /usr/lib/rpi-swap/bin/rpi-resize-swap-file ] || return 0
   # never resize a file a running zram or swap is using (version 1.2 setup)
   if grep -qsv '^none$' /sys/block/zram*/backing_dev || swap_active /var/swap; then return 0; fi
-  if [ -f "$c" ]; then mv "$c" "$saved" || return 1; fi
-  if /usr/lib/rpi-swap/bin/rpi-resize-swap-file >/dev/null 2>&1; then
-    rm -f "$saved"; sync; return 0
-  fi
-  [ -f "$saved" ] && mv "$saved" "$c"
+  if /usr/lib/rpi-swap/bin/rpi-resize-swap-file >/dev/null 2>&1; then sync; return 0; fi
   log "swap: could not prepare the stock swap file, zswap kept"
   return 1
 }
+# write_safely FILE: stdin to FILE, so a power cut leaves the old or the new
+# file, never an empty one (an empty swap drop-in means stock swap at boot)
+write_safely() {
+  cat > "$1.tmp" && sync "$1.tmp" && mv -f "$1.tmp" "$1" && sync "$(dirname "$1")"
+}
 swap_undo() {
   local orig
+  trap '' HUP INT TERM PIPE
   # if the stock swap cannot be prepared, keep zswap rather than risk the boot
-  swap_prepare_stock || return 1
-  swap_remove_units
+  swap_prepare_stock || { trap - HUP INT TERM PIPE; return 1; }
   rm -f "/etc/rpi/swap.conf.d/$TAG.conf" "/etc/sysctl.d/$TAG.conf"
+  sync /etc/rpi/swap.conf.d
+  swap_remove_units
   # pages already in the pool stay readable; new ones go straight to the file
   echo N > /sys/module/zswap/parameters/enabled 2>/dev/null || true
   orig="$(recall swappiness.orig)"
@@ -485,6 +496,7 @@ swap_undo() {
   fi
   sync
   need_reboot
+  trap - HUP INT TERM PIPE
 }
 
 # --- wifi
