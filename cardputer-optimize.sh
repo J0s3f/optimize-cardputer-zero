@@ -755,6 +755,9 @@ claude_version() {
     sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$CLAUDE_DIR/package.json" | head -1
   fi
 }
+# A finished claude that its parent never collected stays listed as a zombie
+# (the M5 app launcher leaves them); it is not running and must not block us.
+claude_running() { ps -C claude -o stat= 2>/dev/null | grep -qv '^Z'; }
 claude_starts() { sudo -u "$TARGET_USER" -H "$CLAUDE_BIN" --version 2>/dev/null | grep -q .; }
 node_bin() {
   if [ -x "$NODE_DIR/bin/node" ]; then echo "$NODE_DIR/bin/node"; else command -v node 2>/dev/null || true; fi
@@ -883,6 +886,11 @@ EOJS
 # Written by cardputer-optimize. Low-memory launcher for Claude Code.
 # Make the C library hand freed memory back to the system.
 export MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TOP_PAD_=65536
+# A long conversation keeps every message it draws in memory. Draw the last 30
+# instead of 200 and keep a smaller text cache: about 16 MB less on a long
+# session. Builds without these settings ignore them; set your own to override.
+export CLAUDE_CODE_MAX_RENDERED_MESSAGES="\${CLAUDE_CODE_MAX_RENDERED_MESSAGES:-30}"
+export CLAUDE_CODE_CHAR_CACHE_LINES="\${CLAUDE_CODE_CHAR_CACHE_LINES:-2048}"
 # Node caps its memory at about 256 MB on this device and aborts a long session
 # with "JavaScript heap out of memory". Allow ${HEAP_MB} MB; the excess goes to swap.
 # Interpreter only, sized for memory: the JIT tiers cost about 10 MB here and
@@ -913,7 +921,7 @@ install_claude() {
     say "$(t cl.need_node)"
     install_node || return 1
   fi
-  if pgrep -x claude >/dev/null 2>&1; then say "$(t cl.running)"; return 1; fi
+  if claude_running; then say "$(t cl.running)"; return 1; fi
   tmp="$(mktemp -d /var/tmp/cardputer-claude.XXXXXX)"
   tarball="$tmp/claude.tar.gz"
   if [ -z "$src" ]; then
@@ -972,7 +980,7 @@ install_claude() {
 }
 
 remove_claude() {
-  if pgrep -x claude >/dev/null 2>&1; then say "$(t cl.running)"; return 1; fi
+  if claude_running; then say "$(t cl.running)"; return 1; fi
   rm -rf "$CLAUDE_DIR" "$CLAUDE_DIR.prev" "$CLAUDE_BIN" "$TARGET_HOME/.cache/claude-code"
   log "remove claude"
   say "$(t cl.removed)"
@@ -983,11 +991,11 @@ measure_claude() {
   local settle=45 pid line
   [ -x "$CLAUDE_BIN" ] || { say "$(t cl.missing)"; return 1; }
   have script || { say "$(t cl.no_script)"; return 1; }
-  if pgrep -x claude >/dev/null 2>&1; then say "$(t cl.running)"; return 1; fi
+  if claude_running; then say "$(t cl.running)"; return 1; fi
   say "$(t cl.waiting "$settle")"
   (cd "$TARGET_HOME" && sudo -u "$TARGET_USER" -H script -qfc "timeout $((settle + 10)) $CLAUDE_BIN" /dev/null >/dev/null 2>&1 </dev/null) &
   sleep "$settle"
-  pid="$(pgrep -x claude | head -1)"
+  pid="$(ps -C claude -o pid=,stat= | awk '$2 !~ /^Z/{p=$1} END{print p}')"
   if [ -z "$pid" ]; then say "$(t cl.not_stay)"; wait; return 1; fi
   line="$(awk '/^Rss:/{r=$2}/^Swap:/{s=$2}END{printf "%d %d", r/1024, s/1024}' "/proc/$pid/smaps_rollup")"
   wait
