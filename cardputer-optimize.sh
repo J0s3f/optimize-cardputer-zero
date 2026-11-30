@@ -869,6 +869,15 @@ write_claude_launcher() {
   local nb
   nb="$(node_bin)"
   rm -f "$CLAUDE_BIN"
+  # Builds that bundle React's development reconciler record a performance
+  # entry for every component render, and Node keeps them all: about 10 MB a
+  # minute in a working session. React only does it when console.timeStamp
+  # exists as the program loads, so take it away first.
+  # CLAUDE_REACT_PERF_TRACKS=1 leaves it alone.
+  cat > "$CLAUDE_DIR/no-react-perf.cjs" <<'EOJS'
+if (process.env.CLAUDE_REACT_PERF_TRACKS !== '1') console.timeStamp = undefined;
+EOJS
+  chmod 644 "$CLAUDE_DIR/no-react-perf.cjs"
   cat > "$CLAUDE_BIN" <<EOF
 #!/bin/sh
 # Written by cardputer-optimize. Low-memory launcher for Claude Code.
@@ -876,7 +885,22 @@ write_claude_launcher() {
 export MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TOP_PAD_=65536
 # Node caps its memory at about 256 MB on this device and aborts a long session
 # with "JavaScript heap out of memory". Allow ${HEAP_MB} MB; the excess goes to swap.
-exec $nb --max-old-space-size=$HEAP_MB $CLAUDE_DIR/cli.js "\$@"
+# Interpreter only, sized for memory: the JIT tiers cost about 10 MB here and
+# the work is network-bound. (Not --lite-mode/--jitless: they turn WebAssembly
+# off, which Node needs for HTTP.) CLAUDE_NO_V8FLAGS=1 runs without them.
+FLAGS="--no-opt --no-maglev --no-sparkplug --optimize-for-size --max-lazy"
+[ -n "\$CLAUDE_NO_V8FLAGS" ] && FLAGS=
+# Node keeps the compiled program on disk, but writes it only on a clean exit
+# and only for one set of flags. A start without it holds about 65 MB more for
+# the whole session, so build it first with a quick --version run whenever the
+# flags, the build or Node changed.
+P="\${XDG_CACHE_HOME:-\$HOME/.cache}/claude-code/primed"
+S="\$FLAGS \$(stat -c %Y $CLAUDE_DIR/_bundle.js $nb 2>/dev/null | tr '\n' ' ')"
+if [ "\$(cat "\$P" 2>/dev/null)" != "\$S" ]; then
+  mkdir -p "\${P%/*}" 2>/dev/null
+  $nb \$FLAGS --max-old-space-size=$HEAP_MB --require $CLAUDE_DIR/no-react-perf.cjs $CLAUDE_DIR/cli.js --version >/dev/null 2>&1 && echo "\$S" > "\$P"
+fi
+exec $nb \$FLAGS --max-old-space-size=$HEAP_MB --require $CLAUDE_DIR/no-react-perf.cjs $CLAUDE_DIR/cli.js "\$@"
 EOF
   chmod 755 "$CLAUDE_BIN"
 }
