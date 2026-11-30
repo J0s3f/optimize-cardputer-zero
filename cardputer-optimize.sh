@@ -886,10 +886,11 @@ EOJS
 # Written by cardputer-optimize. Low-memory launcher for Claude Code.
 # Make the C library hand freed memory back to the system.
 export MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TOP_PAD_=65536
-# A long conversation keeps every message it draws in memory. Draw the last 30
-# instead of 200 and keep a smaller text cache: about 16 MB less on a long
+# A long conversation keeps every message it draws in memory. Draw the last 15
+# instead of 200 (PgUp brings older ones back a page at a time) and keep a
+# smaller text cache: about 16 MB less on a long
 # session. Builds without these settings ignore them; set your own to override.
-export CLAUDE_CODE_MAX_RENDERED_MESSAGES="\${CLAUDE_CODE_MAX_RENDERED_MESSAGES:-30}"
+export CLAUDE_CODE_MAX_RENDERED_MESSAGES="\${CLAUDE_CODE_MAX_RENDERED_MESSAGES:-15}"
 export CLAUDE_CODE_CHAR_CACHE_LINES="\${CLAUDE_CODE_CHAR_CACHE_LINES:-2048}"
 # Node caps its memory at about 256 MB on this device and aborts a long session
 # with "JavaScript heap out of memory". Allow ${HEAP_MB} MB; the excess goes to swap.
