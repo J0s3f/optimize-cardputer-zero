@@ -15,10 +15,11 @@ English: [README.md](README.md)
 │   5  Claude Code                                           │
 │   6  Terminal ZeroTerm                                     │
 │   7  Trình duyệt ZeroBrowser                               │
-│   8  Hoàn tác mọi tối ưu                                   │
-│   9  Sao lưu thiết lập hiện tại                            │
-│  10  Khởi động lại máy                                     │
-│  11  Ngôn ngữ (Language)                                   │
+│   8  Launcher có Alt+Tab chuyển app                        │
+│   9  Hoàn tác mọi tối ưu                                   │
+│  10  Sao lưu thiết lập hiện tại                            │
+│  11  Khởi động lại máy                                     │
+│  12  Ngôn ngữ (Language)                                   │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -126,6 +127,12 @@ Launcher chỉ đọc danh sách app lúc khởi động, nên toolkit tự kh�
 Mục **Trình duyệt ZeroBrowser** trong menu cài, cập nhật hoặc gỡ nó giống như ZeroTerm. Gói này kéo theo `chromium-headless-shell` và `ffmpeg`, nên lần cài đầu phải tải khá nhiều. Cài xong, mở **ZeroBrowser** từ launcher; bấm **?** để xem mọi phím, **M** để mở menu.
 
 RAM trên máy rất ít: hãy đóng Claude Code và các chương trình nặng khác trước khi lướt web. Gỡ ZeroBrowser vẫn giữ bookmark, lịch sử và đăng nhập trong thư mục home.
+
+## Launcher Alt+Tab
+
+Mục **Launcher có Alt+Tab chuyển app** thay launcher gốc bằng bản build từ [cardputerzero-launcher](https://github.com/xnohat/cardputerzero-launcher), chuyển được giữa các app mà không phải đóng app. **Alt+Tab** (bấm rồi thả) hiện danh sách app đang chạy ở mọi nơi, kể cả trong ZeroTerm; Tab hoặc phím mũi tên để chọn, **Enter** để chuyển, **Del** đóng app đang chọn, **Esc** ẩn danh sách. App bị chuyển đi sẽ tạm dừng và chạy tiếp đúng chỗ cũ.
+
+Launcher được build ngay trên máy bằng `scripts/device_launcher.sh` của repo đó, không cài thêm gói nào. Lần build đầu tải khoảng 440 MB và có thể mất hơn một tiếng, nên hãy cắm sạc. Cài xong launcher khởi động lại, ZeroTerm và menu sẽ đóng theo. **Trả lại launcher gốc** khôi phục chương trình và tài nguyên gốc từ bản sao lưu tạo ở lần cài đầu.
 
 ## Dòng lệnh
 

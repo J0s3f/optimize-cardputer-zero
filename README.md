@@ -15,10 +15,11 @@ Tiếng Việt: [README.vi.md](README.vi.md)
 │   5  Claude Code                                           │
 │   6  ZeroTerm terminal                                     │
 │   7  ZeroBrowser web browser                               │
-│   8  Undo all optimizations                                │
-│   9  Back up current settings                              │
-│  10  Restart the device                                    │
-│  11  Language                                              │
+│   8  Launcher with Alt+Tab app switcher                    │
+│   9  Undo all optimizations                                │
+│  10  Back up current settings                              │
+│  11  Restart the device                                    │
+│  12  Language                                              │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -126,6 +127,12 @@ The launcher only reads its app list when it starts, so the toolkit restarts it 
 The menu item **ZeroBrowser web browser** installs, updates or removes it the same way as ZeroTerm. The package pulls in `chromium-headless-shell` and `ffmpeg`, so the first install is a large download. After installing, open **ZeroBrowser** from the launcher; **?** shows every key and **M** opens its menu.
 
 Memory is tight on this device: close Claude Code and other large programs before browsing. Removing ZeroBrowser keeps your bookmarks, history and logins in your home folder.
+
+## Alt+Tab launcher
+
+The menu item **Launcher with Alt+Tab app switcher** replaces the stock launcher with a build of [cardputerzero-launcher](https://github.com/xnohat/cardputerzero-launcher) that switches between apps without closing them. **Alt+Tab** (press, then let go) shows the running apps from anywhere, including inside ZeroTerm; Tab or the arrows choose, **Enter** switches, **Del** closes the chosen app and **Esc** hides the list. An app you switch away from is paused and continues exactly where it was.
+
+The launcher is built on the device itself by the repository's `scripts/device_launcher.sh`; no extra packages are installed. The first build downloads about 440 MB and can take an hour or more, so keep the device charged. Installing restarts the launcher, which closes ZeroTerm and the menu. **Put the original launcher back** restores the original program and resource files from the backup made at the first install.
 
 ## Command line
 

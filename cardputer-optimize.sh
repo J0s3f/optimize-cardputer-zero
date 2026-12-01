@@ -8,7 +8,7 @@
 #
 # Every change is recorded under /var/lib/cardputer-optimize and can be undone.
 # Translations live in lang/<code>.sh; English is built in below.
-VERSION="1.3.0"
+VERSION="1.4.0"
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -24,6 +24,8 @@ RELEASE_URL="https://github.com/xnohat/optimize-cardputer-zero/releases/latest/d
 CLAUDE_ASSET="claude-code-linux-arm64.tar.gz"
 ZT_REPO="xnohat/zeroterm"
 ZB_REPO="xnohat/zerobrowser"
+LS_REPO="https://github.com/xnohat/cardputerzero-launcher.git"
+LS_BRANCH="feat/applaunch-alt-tab-app-switcher"
 USB_LAN_VENDOR=0fe6
 USB_LAN_PRODUCT=9900
 
@@ -208,6 +210,36 @@ EN[zb.removed]='ZeroBrowser removed. Bookmarks, history and logins in your home 
 EN[zb.missing]='ZeroBrowser is not installed.'
 EN[zb.launcher_later]='ZeroBrowser is open, so the launcher was not restarted (that would close it). Close ZeroBrowser, then run: systemctl --user restart APPLaunch  (or restart the device).'
 EN[zb.open_hint]='Open it from the launcher: find the ZeroBrowser icon and press Enter. ? shows all keys.'
+EN[main.ls]='Launcher with Alt+Tab app switcher'
+EN[ls.title]='Launcher: %s'
+EN[ls.state_custom]='Alt+Tab build installed'
+EN[ls.state_stock]='original'
+EN[ls.1]='Build and install the Alt+Tab launcher'
+EN[ls.2]='Put the original launcher back'
+EN[ls.3]='What is the Alt+Tab launcher?'
+EN[ls.about]='This replaces the CardputerZero launcher with a build that can switch between apps without closing them.
+
+ - Alt+Tab (press, then let go): list of running apps, from anywhere, also inside ZeroTerm.
+ - Tab or arrows: choose.  Enter: switch.  Del: close that app.  Esc: hide the list.
+ - Apps you switch away from are paused and continue exactly where they were.
+
+The launcher is built on this device from github.com/xnohat/cardputerzero-launcher. The first build downloads about 440 MB and can take an hour or more; later builds are much faster. The original launcher is backed up and "Put the original launcher back" restores it.'
+EN[ls.build_q]='Build and install the Alt+Tab launcher?
+
+The first build downloads about 440 MB and can take an hour or more. Keep the device charged.
+
+When it is installed the launcher restarts, which closes ZeroTerm and this menu.'
+EN[ls.rollback_q]='Put the original launcher back?
+
+The launcher restarts, which closes ZeroTerm and this menu.'
+EN[ls.fetching]='Getting the launcher source...'
+EN[ls.dirty]='%s has local changes, so it was used as it is (not updated).'
+EN[ls.no_git]='git is needed to get the launcher source.'
+EN[ls.fetch_fail]='Could not get the launcher source. Check the network.'
+EN[ls.build_fail]='The launcher did not build. See the messages above. The installed launcher was not changed.'
+EN[ls.installed]='Alt+Tab launcher installed. The launcher restarts in a few seconds; ZeroTerm and this menu close with it.'
+EN[ls.no_backup]='The original launcher is already in place.'
+EN[ls.restored]='Original launcher restored. The launcher restarts in a few seconds.'
 EN[cm.signin]='1. Leave this menu and type:  claude\n2. The first start takes 10 to 20 seconds. Pick a colour theme with Enter.\n3. Type  /login  and press Enter.\n4. A web link appears. Open it in a browser on your phone or computer and sign in to your Claude account.\n5. Copy the code the website shows and paste it back into the terminal.\n\nIf you have an API key instead, run this before starting:\n  export ANTHROPIC_API_KEY=sk-ant-...'
 
 # ---------------------------------------------------------------- helpers ---
@@ -1119,6 +1151,45 @@ remove_app() {
   refresh_launcher
 }
 
+# ------------------------------------------------- Alt+Tab launcher build ---
+# The launcher is built from source on the device by the repository's own
+# scripts/device_launcher.sh, which keeps a backup of the original files.
+
+ls_dir() { echo "$TARGET_HOME/cardputerzero-launcher"; }
+ls_tool() { echo "$(ls_dir)/scripts/device_launcher.sh"; }
+ls_installed() { [ -e /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch.orig ]; }
+
+ls_fetch() {
+  local d; d="$(ls_dir)"
+  have git || { say "$(t ls.no_git)"; return 1; }
+  say "$(t ls.fetching)"
+  if [ ! -d "$d/.git" ]; then
+    as_user git clone --depth 1 --branch "$LS_BRANCH" "$LS_REPO" "$d" || { say "$(t ls.fetch_fail)"; return 1; }
+  elif [ -n "$(as_user git -C "$d" status --porcelain --untracked-files=no)" ]; then
+    say "$(t ls.dirty "$d")"
+  elif [ "$(as_user git -C "$d" rev-parse --abbrev-ref HEAD)" = "$LS_BRANCH" ]; then
+    as_user git -C "$d" pull --ff-only || say "$(t ls.fetch_fail)"
+  fi
+  [ -x "$(ls_tool)" ] || { say "$(t ls.fetch_fail)"; return 1; }
+}
+
+install_launcher() {
+  ls_fetch || return 1
+  if ! "$(ls_tool)" build; then say "$(t ls.build_fail)"; return 1; fi
+  "$(ls_tool)" install || return 1
+  log "install alt-tab launcher"
+  say ""
+  say "$(t ls.installed)"
+}
+
+remove_launcher() {
+  if ! ls_installed || [ ! -x "$(ls_tool)" ]; then say "$(t ls.no_backup)"; return 0; fi
+  "$(ls_tool)" rollback || return 1
+  log "restore original launcher"
+  say ""
+  say "$(t ls.restored)"
+}
+
 # -------------------------------------------------------------------- TUI ---
 
 COMPACT=0
@@ -1348,6 +1419,19 @@ ui_app() {
   done
 }
 
+ui_launcher() {
+  local c st
+  while true; do
+    if ls_installed; then st="$(t ls.state_custom)"; else st="$(t ls.state_stock)"; fi
+    c="$(ui_menu "$(t ls.title "$st")" 1 "$(t ls.1)" 2 "$(t ls.2)" 3 "$(t ls.3)")" || return 0
+    case "$c" in
+      1) ui_yesno "$(t ls.build_q)" && ui_run install_launcher ;;
+      2) ui_yesno "$(t ls.rollback_q)" && ui_run remove_launcher ;;
+      3) ui_msg "$(t ls.about)" ;;
+    esac
+  done
+}
+
 ui_backup() { ui_msg "$(t backup.saved "$(do_backup)")"; }
 
 ui_reboot() {
@@ -1374,8 +1458,8 @@ $(t main.reboot_needed)"
     [ "$UI_LANG" = en ] || lang_item="$lang_item (Language)"
     c="$(MENU_CANCEL="$(t btn.exit)" ui_menu "$text" \
       1 "$(t main.1)" 2 "$(t main.2)" 3 "$(t main.3)" 4 "$(t main.4)" 5 "$(t main.5)" \
-      6 "$(t main.zt)" 7 "$(t main.zb)" 8 "$(t main.6)" 9 "$(t main.7)" 10 "$(t main.8)" \
-      11 "$lang_item")" || break
+      6 "$(t main.zt)" 7 "$(t main.zb)" 8 "$(t main.ls)" 9 "$(t main.6)" 10 "$(t main.7)" \
+      11 "$(t main.8)" 12 "$lang_item")" || break
     case "$c" in
       1)  ui_status ;;
       2)  ui_quick ;;
@@ -1384,10 +1468,11 @@ $(t main.reboot_needed)"
       5)  ui_claude ;;
       6)  ui_app zt ;;
       7)  ui_app zb ;;
-      8)  ui_undo_all ;;
-      9)  ui_backup ;;
-      10) ui_reboot ;;
-      11) ui_language ;;
+      8)  ui_launcher ;;
+      9)  ui_undo_all ;;
+      10) ui_backup ;;
+      11) ui_reboot ;;
+      12) ui_language ;;
     esac
   done
   clear
@@ -1423,6 +1508,10 @@ cardputer-optimize $VERSION
                                 install or update the ZeroBrowser web browser (SRC = .deb path or URL;
                                 default: the latest release of github.com/$ZB_REPO)
   sudo $0 remove-zerobrowser
+  sudo $0 install-launcher
+                                build the launcher with the Alt+Tab app switcher on this device and
+                                install it (source: $LS_REPO, branch $LS_BRANCH)
+  sudo $0 remove-launcher       put the original launcher back
 
 Ids: $TWEAKS
 Language: CARDPUTER_LANG=en|vi|zh|ko|ja (default en; the menu remembers its own choice)
@@ -1474,6 +1563,8 @@ main() {
     remove-zeroterm)     remove_app zt || rc=1 ;;
     install-zerobrowser) install_app zb "${1:-}" || rc=1 ;;
     remove-zerobrowser)  remove_app zb || rc=1 ;;
+    install-launcher)    install_launcher || rc=1 ;;
+    remove-launcher)     remove_launcher || rc=1 ;;
     *) usage; exit 2 ;;
   esac
   exit $rc
