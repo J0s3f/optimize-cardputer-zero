@@ -153,6 +153,8 @@ sudo ./cardputer-optimize.sh install-zeroterm      # hoặc: install-zeroterm /�
 sudo ./cardputer-optimize.sh remove-zeroterm
 sudo ./cardputer-optimize.sh install-zerobrowser   # hoặc: install-zerobrowser /đường/dẫn/hoặc/link.deb
 sudo ./cardputer-optimize.sh remove-zerobrowser
+sudo ./cardputer-optimize.sh install-launcher      # build và cài launcher Alt+Tab
+sudo ./cardputer-optimize.sh remove-launcher       # trả lại launcher gốc
 ```
 
 Đặt `CARDPUTER_LANG` là `en`, `vi`, `zh`, `ko` hoặc `ja` để chọn ngôn ngữ cho một lần chạy, ví dụ `sudo CARDPUTER_LANG=vi ./cardputer-optimize.sh status`.

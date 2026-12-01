@@ -153,6 +153,8 @@ sudo ./cardputer-optimize.sh install-zeroterm      # or: install-zeroterm /path/
 sudo ./cardputer-optimize.sh remove-zeroterm
 sudo ./cardputer-optimize.sh install-zerobrowser   # or: install-zerobrowser /path/or/url.deb
 sudo ./cardputer-optimize.sh remove-zerobrowser
+sudo ./cardputer-optimize.sh install-launcher      # build and install the Alt+Tab launcher
+sudo ./cardputer-optimize.sh remove-launcher       # put the original launcher back
 ```
 
 Set `CARDPUTER_LANG` to `en`, `vi`, `zh`, `ko` or `ja` to choose the language for one run, for example `sudo CARDPUTER_LANG=ja ./cardputer-optimize.sh status`.
